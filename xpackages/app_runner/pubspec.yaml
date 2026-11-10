@@ -1,0 +1,26 @@
+name: app_runner
+description: "Run, hot reload and build the app with env profiles (uses local_server's app-runner module)."
+publish_to: 'none'
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.13.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  local_server_client:
+    path: ../local_server_client
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+  # Web has no system monospace font; Noto Sans Mono (OFL, see fonts/OFL.txt).
+  fonts:
+    - family: ConsoleMono
+      fonts:
+        - asset: fonts/NotoSansMono-Regular.ttf

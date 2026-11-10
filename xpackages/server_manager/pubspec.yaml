@@ -1,0 +1,26 @@
+name: server_manager
+description: "Desktop app to start and stop local_server for a chosen project."
+publish_to: 'none'
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.13.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  file_picker: ^10.3.0
+  local_server_client:
+    path: ../local_server_client
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+  fonts:
+    - family: LogMono
+      fonts:
+        - asset: fonts/NotoSansMono-Regular.ttf

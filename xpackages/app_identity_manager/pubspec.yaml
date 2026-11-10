@@ -1,0 +1,22 @@
+name: app_identity_manager
+description: "Experimental: manage app icon and package ID for iOS, Android and Linux."
+publish_to: 'none'
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.13.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  file_picker: ^10.3.0
+  local_server_client:
+    path: ../local_server_client
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
