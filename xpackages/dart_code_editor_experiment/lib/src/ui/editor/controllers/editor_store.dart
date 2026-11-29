@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
@@ -7,7 +9,8 @@ import 'editor_metrics.dart';
 /// Holds everything the editor UI reads. No logic lives here.
 class EditorStore extends ChangeNotifier
     implements ValueListenable<EditorDocument> {
-  EditorStore({String text = ''}) : _document = EditorDocument.fromText(text);
+  EditorStore({String text = '', this.tabSize = 2})
+    : _document = EditorDocument.fromText(text);
 
   final focusNode = FocusNode(debugLabel: 'Editor');
   final verticalScroll = ScrollController();
@@ -20,6 +23,10 @@ class EditorStore extends ChangeNotifier
   int? preferredColumn;
 
   EditorDocument _document;
+
+  final int tabSize;
+
+  Timer? blinkTimer;
 
   EditorDocument get document => _document;
 

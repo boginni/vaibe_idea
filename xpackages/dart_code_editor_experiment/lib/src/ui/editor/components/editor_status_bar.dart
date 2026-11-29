@@ -11,7 +11,7 @@ class EditorStatusBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final (:line, :column) = document.caret;
+    final CaretPosition(:line, :column) = document.caret;
     return ColoredBox(
       color: theme.colorScheme.surfaceContainer,
       child: SafeArea(

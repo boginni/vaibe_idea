@@ -1,7 +1,8 @@
 import 'dart:math' as math;
 
-/// Where the caret is. Both values are zero based.
-typedef CaretPosition = ({int line, int column});
+import 'caret_position.dart';
+
+export 'caret_position.dart';
 
 /// An immutable snapshot of the text being edited.
 ///
@@ -11,7 +12,7 @@ typedef CaretPosition = ({int line, int column});
 class EditorDocument {
   const EditorDocument({
     required this.lines,
-    this.caret = (line: 0, column: 0),
+    this.caret = CaretPosition.zero,
   });
 
   factory EditorDocument.fromText(String text) =>
@@ -42,16 +43,21 @@ class EditorDocument {
   CaretPosition positionOf(int offset) {
     var remaining = math.max(0, offset);
     for (var i = 0; i < lines.length; i++) {
-      if (remaining <= lines[i].length) return (line: i, column: remaining);
+      if (remaining <= lines[i].length) {
+        return CaretPosition(line: i, column: remaining);
+      }
       remaining -= lines[i].length + 1;
     }
-    return (line: lines.length - 1, column: lines.last.length);
+    return CaretPosition(line: lines.length - 1, column: lines.last.length);
   }
 
   /// Keeps [position] inside the document.
   CaretPosition clamp(CaretPosition position) {
     final line = position.line.clamp(0, lines.length - 1);
-    return (line: line, column: position.column.clamp(0, lines[line].length));
+    return CaretPosition(
+      line: line,
+      column: position.column.clamp(0, lines[line].length),
+    );
   }
 
   /// Replaces the flat range `[start, end)` with [replacement].

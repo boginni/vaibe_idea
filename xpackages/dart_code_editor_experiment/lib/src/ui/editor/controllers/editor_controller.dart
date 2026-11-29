@@ -11,12 +11,11 @@ import 'editor_store.dart';
 /// Typing works by listening to raw key events: special keys (arrows,
 /// backspace, ...) run a command, and any other key inserts its character.
 class EditorController {
-  EditorController({required this.store, this.tabSize = 2});
+  EditorController({
+    required this.store,
+  });
 
   final EditorStore store;
-  final int tabSize;
-
-  Timer? _blinkTimer;
 
   EditorDocument get document => store.document;
 
@@ -30,7 +29,7 @@ class EditorController {
 
   void detach() {
     store.focusNode.removeListener(_onFocusChanged);
-    _blinkTimer?.cancel();
+    store.blinkTimer?.cancel();
   }
 
   // ---------------------------------------------------------------------------
@@ -70,28 +69,30 @@ class EditorController {
       _update(document.copyWith(caret: position));
 
   void moveLeft() {
-    final (:line, :column) = document.caret;
+    final CaretPosition(:line, :column) = document.caret;
 
     if (column > 0) {
-      moveCaretTo((line: line, column: column - 1));
+      moveCaretTo(CaretPosition(line: line, column: column - 1));
       return;
     }
 
     if (line > 0) {
-      moveCaretTo((line: line - 1, column: document.lines[line - 1].length));
+      moveCaretTo(
+        CaretPosition(line: line - 1, column: document.lines[line - 1].length),
+      );
     }
   }
 
   void moveRight() {
-    final (:line, :column) = document.caret;
+    final CaretPosition(:line, :column) = document.caret;
 
     if (column < document.currentLine.length) {
-      moveCaretTo((line: line, column: column + 1));
+      moveCaretTo(CaretPosition(line: line, column: column + 1));
       return;
     }
 
     if (line < document.lineCount - 1) {
-      moveCaretTo((line: line + 1, column: 0));
+      moveCaretTo(CaretPosition(line: line + 1, column: 0));
     }
   }
 
@@ -99,10 +100,10 @@ class EditorController {
 
   void moveDown() => _moveVertically(1);
 
-  void moveLineStart() => moveCaretTo((line: document.caret.line, column: 0));
+  void moveLineStart() => moveCaretTo(document.caret.copyWith(column: 0));
 
   void moveLineEnd() => moveCaretTo(
-    (line: document.caret.line, column: document.currentLine.length),
+    document.caret.copyWith(column: document.currentLine.length),
   );
 
   void _moveVertically(int delta) {
@@ -118,7 +119,7 @@ class EditorController {
 
     final column = store.preferredColumn ?? document.caret.column;
 
-    moveCaretTo((line: target, column: column));
+    moveCaretTo(CaretPosition(line: target, column: column));
     store.preferredColumn = column;
   }
 
@@ -137,12 +138,14 @@ class EditorController {
     LogicalKeyboardKey.delete: deleteForward,
     LogicalKeyboardKey.enter: newline,
     LogicalKeyboardKey.numpadEnter: newline,
-    LogicalKeyboardKey.tab: () => insertText(' ' * tabSize),
+    LogicalKeyboardKey.tab: () => insertText(' ' * store.tabSize),
   };
 
   KeyEventResult onKeyEvent(FocusNode node, KeyEvent event) {
     // We only care about presses (and repeats while a key is held down).
-    if (event is KeyUpEvent) return KeyEventResult.ignored;
+    if (event is KeyUpEvent) {
+      return KeyEventResult.ignored;
+    }
 
     // 1. A special key: run its command.
     final action = _keyBindings[event.logicalKey];
@@ -197,17 +200,17 @@ class EditorController {
       return;
     }
 
-    _blinkTimer?.cancel();
+    store.blinkTimer?.cancel();
     store.caretVisible.value = false;
   }
 
   void _restartBlink() {
-    _blinkTimer?.cancel();
+    store.blinkTimer?.cancel();
 
     if (store.focusNode.hasFocus) {
       store.caretVisible.value = true;
 
-      _blinkTimer = Timer.periodic(const Duration(milliseconds: 530), (_) {
+      store.blinkTimer = Timer.periodic(const Duration(milliseconds: 530), (_) {
         store.caretVisible.value = !store.caretVisible.value;
       });
     }
@@ -220,7 +223,7 @@ class EditorController {
     _reveal(store.horizontalScroll, caret.left - 24, caret.right + 24);
   }
 
-  static void _reveal(ScrollController scroll, double start, double end) {
+  void _reveal(ScrollController scroll, double start, double end) {
     if (!scroll.hasClients) {
       return;
     }
@@ -229,7 +232,10 @@ class EditorController {
 
     if (start < position.pixels) {
       scroll.jumpTo(start.clamp(0, position.maxScrollExtent));
-    } else if (end > position.pixels + position.viewportDimension) {
+      return;
+    }
+
+    if (end > position.pixels + position.viewportDimension) {
       scroll.jumpTo(
         (end - position.viewportDimension).clamp(0, position.maxScrollExtent),
       );

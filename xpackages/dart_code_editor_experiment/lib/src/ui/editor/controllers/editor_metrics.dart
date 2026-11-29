@@ -41,7 +41,7 @@ class EditorMetrics {
   );
 
   /// The (unclamped) line/column under a point in the text area.
-  CaretPosition positionAt(Offset point) => (
+  CaretPosition positionAt(Offset point) => CaretPosition(
     line: ((point.dy - padding) / lineHeight).floor(),
     column: ((point.dx - padding) / charWidth).round(),
   );
