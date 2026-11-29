@@ -4,7 +4,6 @@ import '../components/editor_settings_failure_component.dart';
 import '../components/editor_status_bar.dart';
 import '../components/editor_view.dart';
 import '../controllers/editor_controller.dart';
-import '../controllers/editor_document.dart';
 import '../controllers/editor_settings_controller.dart';
 import '../controllers/editor_settings_store.dart';
 
@@ -45,14 +44,6 @@ class _EditorPageState extends State<EditorPage> {
     super.dispose();
   }
 
-  Widget _buildStatusBar(
-    BuildContext context,
-    EditorDocument document,
-    Widget? child,
-  ) {
-    return EditorStatusBar(document: document);
-  }
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -73,7 +64,9 @@ class _EditorPageState extends State<EditorPage> {
       ),
       bottomNavigationBar: ValueListenableBuilder(
         valueListenable: controller.store,
-        builder: _buildStatusBar,
+        builder: (context, document, child) => EditorStatusBar(
+          document: document,
+        ),
       ),
     );
   }

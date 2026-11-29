@@ -17,6 +17,21 @@ Readability first. Follow these in every Dart file:
    - avoid the null-assertion `value!` too; use `?? fallback` or a null check.
 4. **Breathing room.** Separate the steps inside a function with blank lines
    (gather values → guard → do the work → return).
+5. **No functions that return widgets** (`Widget _buildX()`). When a piece of
+   UI deserves a name, make it a real widget class — it can be tested and
+   reused. Builder callbacks (`builder: (context, value, child) => ...`) may
+   use `=>` to return a widget directly; for multiple states use a switch
+   expression:
+
+   ```dart
+   builder: (context, value, child) => switch (value) {
+     EditorSettingsStoreSuccessState() => EditorView(controller: controller),
+     EditorSettingsStoreFailureState() => EditorSettingsFailureComponent(
+       onRetry: settingsController.loadSettings,
+     ),
+     _ => const Center(child: CircularProgressIndicator()),
+   },
+   ```
 
 ## Structure
 
