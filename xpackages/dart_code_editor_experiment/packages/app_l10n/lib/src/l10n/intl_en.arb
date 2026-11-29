@@ -1,0 +1,16 @@
+{
+    "locale_name": "English",
+    "locale": "EN",
+    "url_cannot_be_empty": "URL cannot be empty",
+    "sent_url_is_invalid": "Sent URL is invalid",
+    "server_response_took_too_long": "Server response took too long",
+    "unknown_error": "Unknown error",
+    "error_while_trying_to_copy_url": "Error while trying to copy URL",
+    "url_copied_successfully": "URL copied successfully",
+    "app_title": "Dart Code Editor",
+    "empty": "Empty",
+    "url": "Url",
+    "loading": "Loading",
+    "end_of_history": "End of history",
+    "showing_x_history": "{count, plural, =0{Empty history} =1{one item in the history} other{showing {count} items in History}}"
+}

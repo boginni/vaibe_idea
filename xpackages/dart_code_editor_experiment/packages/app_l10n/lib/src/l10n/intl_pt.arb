@@ -1,0 +1,15 @@
+{
+    "locale_name": "Português",
+    "locale": "PT",
+    "url_cannot_be_empty": "A URL não pode estar vazia",
+    "sent_url_is_invalid": "A URL enviada é inválida",
+    "server_response_took_too_long": "O servidor não respondeu",
+    "unknown_error": "Erro desconhecido",
+    "error_while_trying_to_copy_url": "Erro ao copiar URL",
+    "url_copied_successfully": "URL copiada com sucesso",
+    "app_title": "Dart Code Editor",
+    "empty": "Vazio",
+    "loading": "Carregando",
+    "end_of_history": "Fim da lista",
+    "showing_x_history": "{count, plural, =0{Histórico vazio} =1{Um item no histórico} other{Mostrando {count} itens no histórico}}"
+}

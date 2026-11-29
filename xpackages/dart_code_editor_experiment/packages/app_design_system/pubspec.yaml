@@ -1,0 +1,18 @@
+name: app_design_system
+description: "The Design System packages for the app"
+version: 0.0.1
+publish_to: 'none'
+
+environment:
+  sdk: ^3.11.0
+
+resolution: workspace
+
+dependencies:
+  flutter:
+    sdk: flutter
+  app_assets:
+    path: ../app_assets
+
+dev_dependencies:
+  network_image_mock: ^2.1.1
