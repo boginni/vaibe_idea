@@ -2,9 +2,6 @@ import 'package:custom_go_router/custom_go_router.dart';
 import 'package:flutter/material.dart';
 
 import '../app/app_dependencies.dart';
-import '../editor/controllers/editor_settings_controller.dart';
-import '../editor/controllers/editor_settings_store.dart';
-import '../editor/controllers/editor_store.dart';
 import '../home/controllers/home_controller.dart';
 import '../home/controllers/home_store.dart';
 import '../home/controllers/shorten_history_store.dart';
@@ -35,24 +32,6 @@ class ShellRoute extends AppRoute {
   late final store = ShellStore();
   late final homeStore = HomeStore();
   late final shortenHistoryStore = ShortenHistoryStore();
-  late final editorStore = EditorStore(text: _sampleCode);
-  late final editorSettingsStore = EditorSettingsStore();
-
-  late final shellController = ShellController(
-    appController: AppDependencies.get(),
-    store: store,
-    homeController: HomeController(
-      AppDependencies.get(),
-      AppDependencies.get(),
-      store: homeStore,
-      shortenHistoryStore: shortenHistoryStore,
-    ),
-    editorStore: editorStore,
-    editorSettingsController: EditorSettingsController(
-      AppDependencies.get(),
-      store: editorSettingsStore,
-    ),
-  );
 
   @override
   String toPath() => Uri(
@@ -62,14 +41,17 @@ class ShellRoute extends AppRoute {
   @override
   Widget toScreen({Object? extra}) {
     return ShellPage(
-      controller: shellController,
+      controller: ShellController(
+        AppDependencies.get(),
+        store: store,
+        appController: AppDependencies.get(),
+        homeController: HomeController(
+          AppDependencies.get(),
+          AppDependencies.get(),
+          store: homeStore,
+          shortenHistoryStore: shortenHistoryStore,
+        ),
+      ),
     );
   }
 }
-
-const _sampleCode = '''
-void main() {
-  final greeting = 'Hello from a TextField-free editor!';
-  print(greeting);
-}
-''';

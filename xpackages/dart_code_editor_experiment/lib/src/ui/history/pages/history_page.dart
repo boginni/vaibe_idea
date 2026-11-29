@@ -1,4 +1,3 @@
-import 'package:error_handler_with_result/error_handler_with_result.dart';
 import 'package:flutter/material.dart';
 import 'package:app_l10n/app_l10n.dart';
 

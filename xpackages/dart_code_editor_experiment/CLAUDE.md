@@ -25,13 +25,26 @@ Readability first. Follow these in every Dart file:
 
    ```dart
    builder: (context, value, child) => switch (value) {
-     EditorSettingsStoreSuccessState() => EditorView(controller: controller),
-     EditorSettingsStoreFailureState() => EditorSettingsFailureComponent(
-       onRetry: settingsController.loadSettings,
+     EditorSessionStoreSuccessState(:final controller) => EditorView(
+       controller: controller,
      ),
-     _ => const Center(child: CircularProgressIndicator()),
+     EditorSessionStoreFailureState() => EditorSessionFailureComponent(
+       onRetry: sessionController.load,
+     ),
+     EditorSessionStoreInitialState() ||
+     EditorSessionStoreLoadingState() => const Center(
+       child: CircularProgressIndicator(),
+     ),
    },
    ```
+6. **No default parameter values** (`{String text = ''}`, `this.x = y`). Make
+   the parameter `required` and pass the value explicitly at the call site.
+   Don't invent fallback values for data that isn't loaded yet either: build
+   the thing that needs it only once it exists.
+7. **State names.** Store states are `Initial`, `Loading`, `Failure` and
+   `Success` (plus feature-specific ones like `Empty`) — never `Ready`.
+   Put the loaded data directly on the `Success` state rather than wrapping
+   it in an extra class.
 
 ## Structure
 

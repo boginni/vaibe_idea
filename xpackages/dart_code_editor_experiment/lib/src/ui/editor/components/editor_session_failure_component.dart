@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 
-/// Shown when the editor settings couldn't be loaded.
-class EditorSettingsFailureComponent extends StatelessWidget {
-  const EditorSettingsFailureComponent({required this.onRetry, super.key});
+/// Shown when the editor couldn't be loaded.
+class EditorSessionFailureComponent extends StatelessWidget {
+  const EditorSessionFailureComponent({required this.onRetry, super.key});
 
   final VoidCallback onRetry;
 
@@ -17,7 +17,7 @@ class EditorSettingsFailureComponent extends StatelessWidget {
           Icon(Icons.error_outline, color: theme.colorScheme.error),
           const SizedBox(height: 8),
           Text(
-            "Couldn't load the editor settings",
+            "Couldn't load the editor",
             style: theme.textTheme.bodyMedium,
           ),
           const SizedBox(height: 16),

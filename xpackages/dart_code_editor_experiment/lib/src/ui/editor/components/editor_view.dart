@@ -7,8 +7,10 @@ import 'editor_scroll_area.dart';
 /// rebuilds the scroll area whenever the document changes (its size depends
 /// on the text).
 ///
-/// It lives exactly as long as its [controller], so it is the one that
-/// attaches and detaches it.
+/// The view stays mounted when the controller is replaced (e.g. after a reload):
+/// its scroll views are tied to the store's scroll controllers, which can only
+/// be attached to one scroll view at a time. So instead of rebuilding the
+/// view, it just swaps which controller is attached.
 class EditorView extends StatefulWidget {
   const EditorView({required this.controller, super.key});
 
@@ -30,16 +32,18 @@ class _EditorViewState extends State<EditorView> {
     controller.attach();
   }
 
-  /// New settings → new controller: swap which one listens to the focus.
+  /// A reload brings a new controller: move the attachment over.
   @override
   void didUpdateWidget(EditorView oldWidget) {
     super.didUpdateWidget(oldWidget);
 
-    if (oldWidget.controller == controller) {
+    final oldController = oldWidget.controller;
+
+    if (oldController == controller) {
       return;
     }
 
-    oldWidget.controller.detach();
+    oldController.detach();
     controller.attach();
   }
 

@@ -12,13 +12,13 @@ export 'caret_position.dart';
 class EditorDocument {
   const EditorDocument({
     required this.lines,
-    this.caret = CaretPosition.zero,
+    required this.caret,
   });
 
   factory EditorDocument.fromText(String text) {
     final lines = _normalize(text).split('\n');
 
-    return EditorDocument(lines: lines);
+    return EditorDocument(lines: lines, caret: CaretPosition.zero);
   }
 
   final List<String> lines;
@@ -96,7 +96,7 @@ class EditorDocument {
     final newLines = [...lines];
     newLines.replaceRange(from.line, to.line + 1, replacedLines);
 
-    final updated = EditorDocument(lines: newLines);
+    final updated = EditorDocument(lines: newLines, caret: from);
     final caretOffset = offsetOf(from) + inserted.length;
 
     return updated.copyWith(caret: updated.positionOf(caretOffset));

@@ -1,24 +1,16 @@
 import 'package:flutter/material.dart';
 
-import '../components/editor_settings_failure_component.dart';
+import '../components/editor_session_failure_component.dart';
 import '../components/editor_status_bar.dart';
 import '../components/editor_view.dart';
-import '../controllers/editor_controller.dart';
-import '../controllers/editor_settings_controller.dart';
-import '../controllers/editor_settings_store.dart';
-import '../controllers/editor_store.dart';
+import '../controllers/editor_session_controller.dart';
+import '../controllers/editor_session_store.dart';
 
-/// Loads the settings first; the editor (and its controller) only exists
-/// once they're ready.
+/// Loads the editor session first; the editor only appears once it's ready.
 class EditorPage extends StatefulWidget {
-  const EditorPage({
-    required this.store,
-    required this.settingsController,
-    super.key,
-  });
+  const EditorPage({required this.sessionController, super.key});
 
-  final EditorStore store;
-  final EditorSettingsController settingsController;
+  final EditorSessionController sessionController;
 
   @override
   State<EditorPage> createState() {
@@ -27,19 +19,18 @@ class EditorPage extends StatefulWidget {
 }
 
 class _EditorPageState extends State<EditorPage> {
-  EditorStore get store => widget.store;
-
-  EditorSettingsController get settingsController => widget.settingsController;
+  EditorSessionController get sessionController => widget.sessionController;
 
   @override
   void initState() {
     super.initState();
 
-    WidgetsBinding.instance.addPostFrameCallback(_loadSettings);
+    WidgetsBinding.instance.addPostFrameCallback(_loadSession);
   }
 
-  void _loadSettings(Duration _) {
-    settingsController.init();
+  /// Loads only the first time; reopening an already loaded editor just shows it.
+  void _loadSession(Duration _) {
+    sessionController.init();
   }
 
   @override
@@ -48,23 +39,23 @@ class _EditorPageState extends State<EditorPage> {
       appBar: AppBar(title: const Text('Dart Code Editor')),
       body: SafeArea(
         child: ValueListenableBuilder(
-          valueListenable: settingsController.store,
+          valueListenable: sessionController.store,
           builder: (context, value, child) => switch (value) {
-            EditorSettingsStoreSuccessState(:final settings) => EditorView(
-              controller: EditorController(
-                store: store,
-                settings: settings,
-              ),
+            EditorSessionStoreSuccessState(:final controller) => EditorView(
+              controller: controller,
             ),
-            EditorSettingsStoreFailureState() => EditorSettingsFailureComponent(
-              onRetry: settingsController.loadSettings,
+            EditorSessionStoreFailureState() => EditorSessionFailureComponent(
+              onRetry: sessionController.load,
             ),
-            _ => const Center(child: CircularProgressIndicator()),
+            EditorSessionStoreInitialState() ||
+            EditorSessionStoreLoadingState() => const Center(
+              child: CircularProgressIndicator(),
+            ),
           },
         ),
       ),
       bottomNavigationBar: ValueListenableBuilder(
-        valueListenable: store,
+        valueListenable: sessionController.editorStore,
         builder: (context, document, child) => EditorStatusBar(
           document: document,
         ),

@@ -9,7 +9,8 @@ import 'editor_metrics.dart';
 /// Holds everything the editor UI reads. No logic lives here.
 class EditorStore extends ChangeNotifier
     implements ValueListenable<EditorDocument> {
-  EditorStore({String text = ''}) : _document = EditorDocument.fromText(text);
+  EditorStore({required String text})
+    : _document = EditorDocument.fromText(text);
 
   final focusNode = FocusNode(debugLabel: 'Editor');
   final verticalScroll = ScrollController();
