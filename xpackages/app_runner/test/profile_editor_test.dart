@@ -15,15 +15,17 @@ RunnerState _state() {
       {'path': 'lib/firebase_options.dart', 'size': 40},
       {'path': 'android/app/key.jks', 'size': 2048, 'binary': true},
     ],
-    'configs': [
-      {'id': 'a', 'name': 'Debug', 'defineFiles': ['.env']},
-      {'id': 'b', 'name': 'APK', 'kind': 'build', 'mode': 'release', 'flavor': 'qa'},
-    ],
+    'config': {
+      'kind': 'build',
+      'mode': 'release',
+      'flavor': 'qa',
+      'defineFiles': ['.env'],
+    },
   });
   return RunnerState('http://localhost:1')
     ..selected = 'qa'
     ..loaded = profile
-    ..configs = profile.configs;
+    ..config = profile.config;
 }
 
 Future<void> _pump(WidgetTester tester, RunnerState state) async {
@@ -34,42 +36,58 @@ Future<void> _pump(WidgetTester tester, RunnerState state) async {
 }
 
 void main() {
-  testWidgets('lists files and run configurations', (tester) async {
+  testWidgets('shows the configuration above the files it includes', (tester) async {
     await _pump(tester, _state());
+    final config = tester.getTopLeft(find.text('CONFIGURATION'));
+    final files = tester.getTopLeft(find.text('FILES INCLUDED'));
+    expect(config.dy, lessThan(files.dy));
     expect(find.text('lib/firebase_options.dart'), findsOneWidget);
-    expect(find.text('Debug'), findsOneWidget);
-    expect(find.text('APK'), findsOneWidget);
+    expect(
+      find.textContaining('flutter build apk --release --flavor qa --dart-define-from-file=.env'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('ticking a file passes it with --dart-define-from-file', (tester) async {
+    final state = _state();
+    await _pump(tester, state);
+    // Checkboxes: .env (ticked), firebase_options.dart; none for the binary file.
+    expect(find.byType(Checkbox), findsNWidgets(2));
+    await tester.tap(find.byType(Checkbox).at(1));
+    await tester.pump();
+    expect(state.config.defineFiles, ['.env', 'lib/firebase_options.dart']);
+    expect(state.configDirty, isTrue);
+    expect(find.textContaining('--dart-define-from-file=lib/firebase_options.dart'), findsOneWidget);
+  });
+
+  testWidgets('switching to run changes the configuration', (tester) async {
+    final state = _state();
+    await _pump(tester, state);
+    await tester.tap(find.descendant(of: find.byType(SegmentedButton<String>).first, matching: find.text('Run')));
+    await tester.pump();
+    expect(state.config.kind, 'run');
   });
 
   testWidgets('env file opens as a table; edits make the profile dirty', (tester) async {
     final state = _state()
-      ..open = const OpenFile('.env')
+      ..openPath = '.env'
       ..fileText = 'A=1\n'
       ..draft = 'A=1\n';
     await _pump(tester, state);
-    expect(find.text('Table'), findsOneWidget);
     expect(find.text('Add variable'), findsOneWidget);
     await tester.tap(find.text('Add variable'));
     await tester.pump();
-    await tester.enterText(find.byType(TextField).at(3), 'B');
+    await tester.enterText(
+      find.byWidgetPredicate((w) => w is TextField && w.decoration?.hintText == 'NAME' && w.controller!.text.isEmpty),
+      'B',
+    );
     await tester.pump();
     expect(state.draft, contains('B='));
-    expect(state.dirty, isTrue);
-  });
-
-  testWidgets('a run configuration edits the draft and shows its command', (tester) async {
-    final state = _state()..open = const OpenConfig('b');
-    await _pump(tester, state);
-    expect(find.textContaining('flutter build apk --release --flavor qa'), findsOneWidget);
-    await tester.tap(find.widgetWithText(FilterChip, '.env'));
-    await tester.pump();
-    expect(state.configs.last.defineFiles, ['.env']);
-    expect(state.configsDirty, isTrue);
-    expect(find.textContaining('--dart-define-from-file=.env'), findsOneWidget);
+    expect(state.fileDirty, isTrue);
   });
 
   testWidgets('binary files are not opened as text', (tester) async {
-    await _pump(tester, _state()..open = const OpenFile('android/app/key.jks'));
+    await _pump(tester, _state()..openPath = 'android/app/key.jks');
     expect(find.textContaining('is a binary file'), findsOneWidget);
   });
 }

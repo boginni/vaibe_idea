@@ -88,8 +88,9 @@ class ProfileFiles {
   }
 
   /// Adds or replaces [rel] in [profile] with [text], a copy of the
-  /// project's current file ([fromProject]), or a file anywhere on disk
-  /// ([fromPath], e.g. a google-services.json just downloaded).
+  /// project's current file ([fromProject]; empty if the project has none),
+  /// or a file anywhere on disk ([fromPath], e.g. a google-services.json just
+  /// downloaded).
   void put(String profile, String rel, {String? text, bool fromProject = false, String? fromPath}) {
     rel = checkPath(rel);
     final List<int> bytes;
@@ -103,10 +104,8 @@ class ProfileFiles {
       );
       if (!source.existsSync()) throw BadRequest('File not found: $fromPath');
       bytes = source.readAsBytesSync();
-    } else if (fromProject) {
-      final source = project.file(rel);
-      if (!source.existsSync()) throw BadRequest('The project has no $rel.');
-      bytes = source.readAsBytesSync();
+    } else if (fromProject && project.file(rel).existsSync()) {
+      bytes = project.file(rel).readAsBytesSync();
     } else {
       bytes = const [];
     }

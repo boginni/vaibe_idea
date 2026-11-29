@@ -125,8 +125,8 @@ class _Banner extends StatelessWidget {
   }
 }
 
-/// Run controls: the selected profile's run configuration, the device, and
-/// hot reload / restart / stop of the live run.
+/// Run controls: Run/Build the selected profile (its configuration), the
+/// device, and hot reload / restart / stop of the live run.
 class _Toolbar extends StatelessWidget {
   const _Toolbar({required this.state});
 
@@ -158,38 +158,21 @@ class _Toolbar extends StatelessWidget {
             message: 'Runs and builds apply this profile\'s files first',
             child: Chip(
               avatar: const Icon(Icons.tune, size: 16),
-              label: Text(state.selected == null ? 'no profile' : '${state.selected}${state.dirty ? ' •' : ''}'),
+              label: Text(
+                state.selected == null
+                    ? 'no profile · run debug'
+                    : '${state.selected} · ${config.summary}${state.dirty ? ' •' : ''}',
+              ),
               visualDensity: VisualDensity.compact,
             ),
           ),
-          DropdownButton<String>(
-            value: config?.id,
-            hint: const Text('No run configuration'),
-            isDense: true,
-            underline: const SizedBox(),
-            items: [
-              for (final c in state.runConfigs)
-                DropdownMenuItem(
-                  value: c.id,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(c.isRun ? Icons.play_arrow_outlined : Icons.build_outlined, size: 16),
-                      const SizedBox(width: 6),
-                      Text(c.name.isEmpty ? '(unnamed)' : c.name),
-                    ],
-                  ),
-                ),
-            ],
-            onChanged: (id) => id == null ? null : state.pickRunConfig(id),
-          ),
-          if (config == null || (config.isRun && config.device.isEmpty)) _DeviceMenu(state: state),
+          if (config.isRun && config.device.isEmpty) _DeviceMenu(state: state),
           Tooltip(
-            message: config == null ? '' : '${config.command(device: state.device)}  (F5)',
+            message: '${config.command(device: state.device)}  (F5)',
             child: FilledButton.icon(
-              onPressed: state.connected && config != null ? () => state.start() : null,
-              icon: Icon(config?.isRun == false ? Icons.build_outlined : Icons.play_arrow),
-              label: Text(config?.isRun == false ? 'Build' : 'Run'),
+              onPressed: state.connected ? state.start : null,
+              icon: Icon(config.isRun ? Icons.play_arrow : Icons.build_outlined),
+              label: Text(config.isRun ? 'Run' : 'Build'),
             ),
           ),
           IconButton.filledTonal(

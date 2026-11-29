@@ -59,7 +59,7 @@ class ServerRunner extends ChangeNotifier {
   Future<void> start({required String project, required int port, required bool allowExec}) async {
     final dir = serverDir;
     if (dir == null || running) return;
-    final args = ['run', 'bin/server.dart', '--port', '$port', if (project.isNotEmpty) ...['--project', project], if (!allowExec) '--no-exec'];
+    final args = ['run', 'bin/server.dart', '--port', '$port', if (project.isNotEmpty) ...['--project', project], if (!allowExec) '--no-exec', '--exit-on-stdin-close'];
     _add('\$ $dart ${args.join(' ')}');
     try {
       final p = await Process.start(dart, args, workingDirectory: dir);
@@ -82,15 +82,35 @@ class ServerRunner extends ChangeNotifier {
     }
   }
 
-  /// SIGTERM so the server can stop apps it launched; SIGKILL after 8 s.
+  /// Closing stdin makes the server stop the apps it launched and exit
+  /// (`--exit-on-stdin-close`). `dart` may be a wrapper (puro, fvm) whose pid
+  /// is not the server's, so the fallbacks signal the whole process tree.
   Future<void> stop() async {
     final p = _process;
     if (p == null) return;
-    p.kill(ProcessSignal.sigterm);
-    final code = await p.exitCode.timeout(const Duration(seconds: 8), onTimeout: () => -999);
+    unawaited(p.stdin.close().catchError((_) {}));
+    var code = await p.exitCode.timeout(const Duration(seconds: 4), onTimeout: () => -999);
+    if (code != -999) return;
+    _killTree(p.pid, ProcessSignal.sigterm);
+    code = await p.exitCode.timeout(const Duration(seconds: 4), onTimeout: () => -999);
     if (code == -999) {
       _add('(did not stop in 8s, killing)', error: true);
-      p.kill(ProcessSignal.sigkill);
+      _killTree(p.pid, ProcessSignal.sigkill);
+    }
+  }
+
+  static void _killTree(int pid, ProcessSignal signal) {
+    if (Platform.isWindows) {
+      Process.runSync('taskkill', ['/T', '/F', '/PID', '$pid']);
+      return;
+    }
+    final tree = [pid];
+    for (var i = 0; i < tree.length; i++) {
+      final children = '${Process.runSync('pgrep', ['-P', '${tree[i]}']).stdout}';
+      tree.addAll(const LineSplitter().convert(children).map(int.tryParse).nonNulls);
+    }
+    for (final p in tree.reversed) {
+      Process.killPid(p, signal);
     }
   }
 
@@ -101,7 +121,8 @@ class ServerRunner extends ChangeNotifier {
 
   @override
   void dispose() {
-    _process?.kill(ProcessSignal.sigterm);
+    // If the app is killed instead, stdin closing still stops the server.
+    unawaited(stop());
     super.dispose();
   }
 }

@@ -9,10 +9,11 @@ import 'sessions.dart';
 /// Run, hot reload and build the project's app with profiles. Used by
 /// xpackages/app_runner.
 ///
-/// A profile is a set of project files (`.env`, `firebase_options.dart`,
-/// `google-services.json`, ...) plus run configurations, see [ProfileStore].
-/// `POST /launch` applies the profile's files to the project and starts one
-/// of its [RunConfig]s as a [RunSession], whose output clients poll with
+/// A profile is a configuration (how to run or build) plus the project files
+/// it swaps in (`.env`, `firebase_options.dart`, `google-services.json`, ...),
+/// see [ProfileStore]. `POST /launch` applies the profile's files to the
+/// project and starts its [RunConfig] as a [RunSession], whose output clients
+/// poll with
 /// `GET /session?id=&since=`.
 class AppRunnerModule implements ServerModule {
   /// Stops every run and build; call when the server exits so apps don't
@@ -23,27 +24,27 @@ class AppRunnerModule implements ServerModule {
   String get name => 'app-runner';
 
   @override
-  String get description => 'Run, hot reload and build the app with profiles (files + run configurations).';
+  String get description => 'Run, hot reload and build the app with profiles (configuration + files).';
 
   @override
   void register(Router router, ServerContext context) {
     ProfileStore store(Request req, [Map<String, Object?>? body]) => ProfileStore(context.projectOf(req, body));
 
-    /// Per session: the config it started with and the profile files'
-    /// fingerprint then (a changed file means the app needs a new launch).
-    final started = <RunSession, ({Map<String, Object?> config, String fingerprint})>{};
+    /// Per session: the profile files' fingerprint when it started (a changed
+    /// file means the app needs a new launch).
+    final started = <RunSession, String>{};
 
     Map<String, Object?> sessionJson(RunSession s) {
       final info = started[s];
       bool? changed;
       if (info != null && s.profile != null) {
         try {
-          changed = ProfileStore(Project.open(s.projectRoot)).files.fingerprint(s.profile) != info.fingerprint;
+          changed = ProfileStore(Project.open(s.projectRoot)).files.fingerprint(s.profile) != info;
         } on BadRequest {
           // Project or profile gone.
         }
       }
-      return {...s.toJson(envChanged: changed), 'config': info?.config};
+      return s.toJson(envChanged: changed);
     }
 
     router.get('/status', (Request req) {
@@ -68,8 +69,8 @@ class AppRunnerModule implements ServerModule {
         'applied': s.files.status()['profile'],
         'profiles': s.list(),
         'projectEnv': s.project.exists('.env'),
-        // Configs used when no profile is selected: the project as it is.
-        'defaultConfigs': [for (final c in RunConfig.defaults()) c.toJson()],
+        // What runs with no profile: the project as it is.
+        'defaultConfig': RunConfig().toJson(),
       });
     });
 
@@ -91,13 +92,13 @@ class AppRunnerModule implements ServerModule {
     /// Metadata and/or `configs` (the full list); `newName` renames.
     router.post('/profile/save', (Request req) async {
       final body = await readJsonBody(req);
-      final configs = body['configs'] as List?;
+      final config = body['config'] as Map?;
       return jsonResponse(
         store(req, body).save(
           body['name'] as String? ?? '',
           category: body['category'] as String?,
           description: body['description'] as String?,
-          configs: configs == null ? null : [for (final c in configs) RunConfig.fromJson((c as Map).cast())],
+          config: config == null ? null : RunConfig.fromJson(config.cast()),
           newName: body['newName'] as String?,
         ),
       );
@@ -130,8 +131,7 @@ class AppRunnerModule implements ServerModule {
       final body = await readJsonBody(req);
       final s = store(req, body);
       final name = body['name'] as String? ?? '';
-      s.requireProfile(name);
-      s.files.put(
+      s.putFile(
         name,
         body['path'] as String? ?? '',
         text: body['text'] as String?,
@@ -145,8 +145,7 @@ class AppRunnerModule implements ServerModule {
       final body = await readJsonBody(req);
       final s = store(req, body);
       final name = body['name'] as String? ?? '';
-      s.requireProfile(name);
-      s.files.remove(name, body['path'] as String? ?? '');
+      s.removeFile(name, body['path'] as String? ?? '');
       return jsonResponse(s.read(name));
     });
 
@@ -170,25 +169,25 @@ class AppRunnerModule implements ServerModule {
       return jsonResponse({'devices': await Devices.list(flutter, refresh: req.url.queryParameters['refresh'] == '1')});
     });
 
-    /// Applies `profile`'s files (none: restores the project's own) and
-    /// starts `config` (a [RunConfig] as JSON); `device` is used when the
-    /// config doesn't pin one.
+    /// Applies `profile`'s files and starts its configuration. No profile:
+    /// restores the project's own files and starts `config` (default: a
+    /// debug run). `device` is used when the configuration doesn't pin one.
     router.post('/launch', (Request req) async {
       final body = await readJsonBody(req);
       final s = store(req, body);
       final profile = body['profile'] as String?;
       if (profile != null) s.requireProfile(profile);
-      final config = RunConfig.fromJson(((body['config'] as Map?) ?? {}).cast());
+      final config = profile != null
+          ? s.config(profile)
+          : RunConfig.fromJson(((body['config'] as Map?) ?? {}).cast()).withDefineFiles(const []);
       String? device;
       if (config.kind == 'run') {
         device = config.device.isNotEmpty ? config.device : body['device'] as String?;
         if (device == null || device.isEmpty) throw BadRequest('Pick a device.');
       }
       for (final f in config.defineFiles) {
-        if (profile == null || !s.files.has(profile, f)) {
-          throw BadRequest(
-            '"${config.name}" passes $f, which ${profile == null ? 'needs a profile' : '"$profile" doesn\'t have'}.',
-          );
+        if (!s.files.has(profile!, f)) {
+          throw BadRequest('The configuration passes $f, which "$profile" doesn\'t have.');
         }
       }
       final notes = s.files.apply(profile);
@@ -206,7 +205,7 @@ class AppRunnerModule implements ServerModule {
         platform: config.kind == 'build' ? config.platform : null,
       );
       started.removeWhere((k, _) => !RunSession.of(k.projectRoot).contains(k));
-      started[session] = (config: config.toJson(), fingerprint: s.files.fingerprint(profile));
+      started[session] = s.files.fingerprint(profile);
       for (final n in notes) {
         session.log('system', n);
       }

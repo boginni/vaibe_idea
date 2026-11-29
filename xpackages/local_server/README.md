@@ -51,11 +51,11 @@ language server sends.
 
 `app-runner` keeps profiles in `<project>/.envs/` (which gets its own
 `.gitignore` with `*`: profiles hold credentials): `.envs/<name>/profile.json`
-(category, description, run configurations) and `.envs/<name>/files/` (files
+(category, description, configuration) and `.envs/<name>/files/` (files
 at their project paths: `.env`, `firebase_options.dart`, ...). `POST /launch`
 writes the profile's files into the project (originals kept in
 `.envs/.originals/`, restored when a profile without them is used) and starts
-the given run configuration: `flutter run --machine` (hot reload/restart go
+the profile's configuration: `flutter run --machine` (hot reload/restart go
 through its stdin) or `flutter build`, with `--dart-define-from-file` for the
 files the configuration lists. It uses the project's puro env
 (`.puro.json`) when there is one, else `FLUTTER_ROOT` or `flutter` on PATH;

@@ -6,7 +6,8 @@ import 'package:path/path.dart' as p;
 
 import 'profile_files.dart';
 
-/// Profiles: named sets of project files plus run configurations, one per
+/// Profiles: a configuration (how to run or build) plus the project files it
+/// swaps in, one per
 /// situation (local debug, a feature being tested, QA, release...).
 ///
 /// ```
@@ -16,16 +17,16 @@ import 'profile_files.dart';
 ///   applied.json        which profile's files are in the project (ProfileFiles)
 ///   .originals/         the project's own versions of swapped files
 ///   qa/
-///     profile.json      category, description, run configurations
+///     profile.json      category, description, configuration
 ///     files/            the files, at their project paths:
 ///       .env
 ///       lib/firebase_options.dart
 ///       android/app/google-services.json
 /// ```
 ///
-/// A run or build applies the profile's files to the project, then runs a
-/// [RunConfig]; a `.env` (or any file) reaches the app only through a
-/// config's `defineFiles` (`--dart-define-from-file`).
+/// A run or build applies the profile's files to the project, then runs its
+/// [RunConfig]; a `.env` (or any file) reaches the app through the config's
+/// `defineFiles` (`--dart-define-from-file`).
 class ProfileStore {
   ProfileStore(this.project) {
     _migrate();
@@ -107,7 +108,7 @@ class ProfileStore {
           'category': _category(meta['category']),
           'description': meta['description'] as String? ?? '',
           'files': files.paths(name).length,
-          'configs': (meta['configs'] as List? ?? const []).length,
+          'config': config(name).toJson(),
         };
       }(),
   ];
@@ -121,17 +122,28 @@ class ProfileStore {
       'category': _category(meta['category']),
       'description': meta['description'] as String? ?? '',
       'files': files.list(name),
-      'configs': [for (final c in configs(name)) c.toJson()],
+      'config': config(name).toJson(),
     };
   }
 
-  List<RunConfig> configs(String name) => [
-    for (final c in _readJson(_metaFile(name))['configs'] as List? ?? const []) RunConfig.fromJson((c as Map).cast()),
-  ];
+  /// The profile's configuration (profiles saved with a list of them use the
+  /// first).
+  RunConfig config(String name) {
+    final meta = _readJson(_metaFile(name));
+    final c = meta['config'] ?? (meta['configs'] as List?)?.firstOrNull;
+    return c is Map ? RunConfig.fromJson(c.cast()) : RunConfig();
+  }
+
+  void _saveConfig(String name, RunConfig config) {
+    final meta = _readJson(_metaFile(name))
+      ..remove('configs')
+      ..['config'] = config.toJson();
+    _writeJson(_metaFile(name), meta);
+  }
 
   String _category(Object? c) => categories.contains(c) ? c as String : 'other';
 
-  /// New profile: empty, a copy of [from] (files and configs), or with the
+  /// New profile: empty, a copy of [from] (files and configuration), or with the
   /// project's current `.env` ([importEnv]).
   Map<String, Object?> create(
     String name, {
@@ -142,36 +154,33 @@ class ProfileStore {
   }) {
     checkName(name);
     if (exists(name)) throw BadRequest('Profile "$name" already exists.');
-    var configs = RunConfig.defaults();
+    var config = RunConfig();
     if (from != null && from.isNotEmpty) {
       requireProfile(from);
-      configs = this.configs(from);
+      config = this.config(from);
       files.copy(from, name);
     } else if (importEnv && project.exists('.env')) {
       files.put(name, '.env', fromProject: true);
-      configs = RunConfig.defaults(defineFiles: ['.env']);
+      config = RunConfig(defineFiles: ['.env']);
     }
     _writeJson(_metaFile(name), {
       'category': _category(category),
       'description': description ?? '',
-      'configs': [for (final c in configs) c.toJson()],
+      'config': config.toJson(),
     });
     return read(name);
   }
 
-  /// Updates metadata and/or run configurations; [newName] renames.
-  Map<String, Object?> save(
-    String name, {
-    String? category,
-    String? description,
-    List<RunConfig>? configs,
-    String? newName,
-  }) {
+  /// Updates metadata and/or the configuration; [newName] renames.
+  Map<String, Object?> save(String name, {String? category, String? description, RunConfig? config, String? newName}) {
     requireProfile(name);
     final meta = _readJson(_metaFile(name));
     if (category != null) meta['category'] = _category(category);
     if (description != null) meta['description'] = description;
-    if (configs != null) meta['configs'] = [for (final c in configs) c.toJson()];
+    if (config != null) {
+      meta.remove('configs');
+      meta['config'] = config.toJson();
+    }
     if (newName != null && newName != name) {
       checkName(newName);
       if (exists(newName) || _profileDir(newName).existsSync()) throw BadRequest('Profile "$newName" already exists.');
@@ -183,6 +192,29 @@ class ProfileStore {
     }
     _writeJson(_metaFile(name), meta);
     return read(name);
+  }
+
+  /// Adds or replaces a file (see [ProfileFiles.put]). A new env-looking
+  /// file (`.env`, `.env.qa`, `prod.env`) is also passed to
+  /// `--dart-define-from-file` by the configuration.
+  void putFile(String name, String path, {String? text, bool fromProject = false, String? fromPath}) {
+    requireProfile(name);
+    final rel = files.checkPath(path);
+    final isNew = !files.has(name, rel);
+    files.put(name, rel, text: text, fromProject: fromProject, fromPath: fromPath);
+    final base = p.posix.basename(rel);
+    final c = config(name);
+    if (isNew && (base.startsWith('.env') || base.endsWith('.env')) && !c.defineFiles.contains(rel)) {
+      _saveConfig(name, c.withDefineFiles([...c.defineFiles, rel]));
+    }
+  }
+
+  void removeFile(String name, String path) {
+    requireProfile(name);
+    final rel = files.checkPath(path);
+    files.remove(name, rel);
+    final c = config(name);
+    if (c.defineFiles.contains(rel)) _saveConfig(name, c.withDefineFiles([...c.defineFiles.where((f) => f != rel)]));
   }
 
   void delete(String name) {
@@ -223,9 +255,7 @@ class ProfileStore {
       _writeJson(_metaFile(name), {
         'category': _category(i['category']),
         'description': i['description'] as String? ?? '',
-        'configs': [
-          for (final c in RunConfig.defaults(defineFiles: ['.env'])) c.toJson(),
-        ],
+        'config': RunConfig(defineFiles: ['.env']).toJson(),
       });
       f.renameSync(p.join(moved.path, p.basename(f.path)));
     }
@@ -237,12 +267,12 @@ class ProfileStore {
   }
 }
 
-/// How to run or build with a profile: `flutter run`/`flutter build` options
+/// A profile's configuration: how to run or build it, `flutter run`/`flutter build` options
 /// and which of the profile's files go to `--dart-define-from-file`.
 class RunConfig {
+  RunConfig withDefineFiles(List<String> files) => RunConfig.fromJson({...toJson(), 'defineFiles': files});
+
   RunConfig({
-    required this.id,
-    required this.name,
     this.kind = 'run',
     this.mode = 'debug',
     this.platform = 'apk',
@@ -264,8 +294,6 @@ class RunConfig {
         if ('$x'.trim().isNotEmpty) '$x'.trim(),
     ];
     final c = RunConfig(
-      id: str('id').isEmpty ? _newId() : str('id'),
-      name: str('name', 'Run'),
       kind: str('kind', 'run'),
       mode: str('mode', 'debug'),
       platform: str('platform', 'apk'),
@@ -275,33 +303,13 @@ class RunConfig {
       defineFiles: strs('defineFiles'),
       extraArgs: strs('extraArgs'),
     );
-    if (!kinds.contains(c.kind)) throw BadRequest('${c.name}: kind must be run or build.');
-    if (!modes.contains(c.mode)) throw BadRequest('${c.name}: mode must be one of ${modes.join(', ')}.');
+    if (!kinds.contains(c.kind)) throw BadRequest('Kind must be run or build.');
+    if (!modes.contains(c.mode)) throw BadRequest('Mode must be one of ${modes.join(', ')}.');
     if (c.kind == 'build' && !buildPlatforms.contains(c.platform)) {
-      throw BadRequest('${c.name}: platform must be one of ${buildPlatforms.join(', ')}.');
+      throw BadRequest('Platform must be one of ${buildPlatforms.join(', ')}.');
     }
     return c;
   }
-
-  static var _counter = 0;
-  static String _newId() => '${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}${_counter++}';
-
-  /// What a new profile starts with.
-  static List<RunConfig> defaults({List<String> defineFiles = const []}) => [
-    RunConfig(id: _newId(), name: 'Debug', defineFiles: defineFiles),
-    RunConfig(id: _newId(), name: 'Release', mode: 'release', defineFiles: defineFiles),
-    RunConfig(
-      id: _newId(),
-      name: 'Build APK',
-      kind: 'build',
-      mode: 'release',
-      platform: 'apk',
-      defineFiles: defineFiles,
-    ),
-  ];
-
-  final String id;
-  final String name;
 
   /// `run` or `build`.
   final String kind;
@@ -322,8 +330,6 @@ class RunConfig {
   final List<String> extraArgs;
 
   Map<String, Object?> toJson() => {
-    'id': id,
-    'name': name,
     'kind': kind,
     'mode': mode,
     'platform': platform,

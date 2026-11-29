@@ -92,8 +92,8 @@ class ProfilesPanel extends StatelessWidget {
                       title: p.name,
                       subtitle: [
                         if (p.description.isNotEmpty) p.description,
+                        p.config.summary,
                         '${p.fileCount} file${p.fileCount == 1 ? '' : 's'}',
-                        '${p.configCount} config${p.configCount == 1 ? '' : 's'}',
                         if (list?.applied == p.name) 'in project',
                       ].join(' · '),
                       selected: state.selected == p.name,
@@ -113,8 +113,8 @@ class ProfilesPanel extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.all(16),
                 child: Text(
-                  'Profiles live in .envs/<name>/ (git-ignored): profile.json with the run '
-                  'configurations, and files/ with the files at their project paths.',
+                  'Profiles live in .envs/<name>/ (git-ignored): profile.json with the '
+                  'configuration, and files/ with the files at their project paths.',
                   style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.outline),
                 ),
               ),
@@ -136,7 +136,7 @@ class ProfilesPanel extends StatelessWidget {
           final ok = await _confirm(
             context,
             'Delete "${p.name}"?',
-            'Deletes .envs/${p.name}/ with its files and run configurations. If its files are in the '
+            'Deletes .envs/${p.name}/ with its configuration and files. If its files are in the '
                 'project, the project\'s own versions are restored.',
             'Delete',
           );

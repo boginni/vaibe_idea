@@ -9,16 +9,16 @@ import 'runner_state.dart';
 const mono = TextStyle(fontFamily: 'ConsoleMono', fontFamilyFallback: ['monospace'], fontSize: 13);
 
 /// Asks what to do with unsaved edits of the open file before opening
-/// another item. False: stay.
+/// another one. False: stay.
 Future<bool> confirmLeaveFile(BuildContext context, RunnerState state) async {
   if (!state.fileDirty) return true;
   return confirmLeave(context, state);
 }
 
-/// The selected profile: its files (`.env`, firebase_options.dart,
-/// google-services.json, ...) and run configurations in a sidebar, and an
-/// editor for the open one. Env files get a table view (switches for the
-/// app's bool defines, hints from its `fromEnvironment` calls) besides text.
+/// The selected profile, top to bottom: its configuration (how it runs or
+/// builds) and the files it includes, with an editor for the open one. Env
+/// files get a table view (switches for the app's bool defines, hints from its
+/// `fromEnvironment` calls) besides text.
 class ProfileEditor extends StatelessWidget {
   const ProfileEditor({super.key, required this.state});
 
@@ -57,13 +57,16 @@ class ProfileEditor extends StatelessWidget {
                 ),
               ),
             const Divider(height: 1),
+            _ConfigSection(key: ValueKey('${profile.name}/${state.draftRevision}'), state: state),
+            const Divider(height: 1),
+            _FilesHeader(state: state, profile: profile),
             Expanded(
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   SizedBox(
-                    width: 300,
-                    child: _Sidebar(state: state, profile: profile),
+                    width: 340,
+                    child: _FileList(state: state, profile: profile),
                   ),
                   const VerticalDivider(width: 1),
                   Expanded(child: _content(context, profile)),
@@ -78,31 +81,29 @@ class ProfileEditor extends StatelessWidget {
 
   Widget _content(BuildContext context, Profile profile) {
     final hint = Theme.of(context).textTheme.bodyMedium?.copyWith(color: Theme.of(context).colorScheme.outline);
-    if (state.openConfig case final config?) {
-      return _ConfigEditor(key: ValueKey('${config.id}/${state.draftRevision}'), state: state, config: config);
+    final file = state.openFile;
+    if (file == null) {
+      return Center(
+        child: Text(
+          profile.files.isEmpty
+              ? 'No files yet. Add the ones this profile swaps into the project:\n'
+                    '.env, lib/firebase_options.dart, android/app/google-services.json…'
+              : 'Pick a file to edit it.',
+          textAlign: TextAlign.center,
+          style: hint,
+        ),
+      );
     }
-    if (state.openFile case final file?) {
-      if (file.binary) {
-        return Center(
-          child: Text(
-            '${file.path} is a binary file (${_size(file.size)}).\nReplace it from the project or from disk with its menu.',
-            textAlign: TextAlign.center,
-            style: hint,
-          ),
-        );
-      }
-      return _FileEditor(key: ValueKey('${file.path}/${state.draftRevision}'), state: state, file: file);
+    if (file.binary) {
+      return Center(
+        child: Text(
+          '${file.path} is a binary file (${_size(file.size)}).\nReplace it from its menu.',
+          textAlign: TextAlign.center,
+          style: hint,
+        ),
+      );
     }
-    return Center(
-      child: Text(
-        profile.files.isEmpty && profile.configs.isEmpty
-            ? 'Add the files this profile swaps into the project (.env, firebase_options.dart, '
-                  'google-services.json…)\nand run configurations that use them.'
-            : 'Pick a file or a run configuration.',
-        textAlign: TextAlign.center,
-        style: hint,
-      ),
-    );
+    return _FileEditor(key: ValueKey('${file.path}/${state.draftRevision}'), state: state, file: file);
   }
 }
 
@@ -124,7 +125,7 @@ class _NoProfile extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Text('No profile: runs and builds use the project as it is, with no --dart-define-from-file.'),
+          const Text('No profile: Run does a debug run of the project as it is, with no --dart-define-from-file.'),
           if (applied != null) ...[
             const SizedBox(height: 12),
             Text('"$applied" files are in the project now; the next run puts the project\'s own back.'),
@@ -137,6 +138,292 @@ class _NoProfile extends StatelessWidget {
           ],
         ],
       ),
+    );
+  }
+}
+
+Widget _sectionTitle(BuildContext context, String text) {
+  final theme = Theme.of(context);
+  return Text(text, style: theme.textTheme.labelSmall?.copyWith(color: theme.colorScheme.primary, letterSpacing: 1));
+}
+
+/// The profile's configuration: run or build, mode, device/platform, entry
+/// point, flavor, extra args, and the command that results.
+class _ConfigSection extends StatefulWidget {
+  const _ConfigSection({super.key, required this.state});
+
+  final RunnerState state;
+
+  @override
+  State<_ConfigSection> createState() => _ConfigSectionState();
+}
+
+class _ConfigSectionState extends State<_ConfigSection> {
+  late final _target = TextEditingController(text: c.target);
+  late final _flavor = TextEditingController(text: c.flavor);
+  late final _args = TextEditingController(text: c.extraArgs.join(' '));
+
+  RunnerState get state => widget.state;
+  RunConfig get c => state.config;
+
+  @override
+  void dispose() {
+    for (final t in [_target, _flavor, _args]) {
+      t.dispose();
+    }
+    super.dispose();
+  }
+
+  void _set(RunConfig next) => state.updateConfig(next);
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final status = state.status;
+    final devices = state.devices;
+    final files = state.loaded?.files.length ?? 0;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _sectionTitle(context, state.configDirty ? 'CONFIGURATION •' : 'CONFIGURATION'),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 12,
+            runSpacing: 10,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              SegmentedButton<String>(
+                segments: const [
+                  ButtonSegment(value: 'run', icon: Icon(Icons.play_arrow_outlined, size: 18), label: Text('Run')),
+                  ButtonSegment(value: 'build', icon: Icon(Icons.build_outlined, size: 18), label: Text('Build')),
+                ],
+                selected: {c.kind},
+                showSelectedIcon: false,
+                onSelectionChanged: (s) => _set(c.copyWith(kind: s.first)),
+              ),
+              SegmentedButton<String>(
+                segments: [
+                  for (final m in status?.modes ?? const ['debug', 'profile', 'release'])
+                    ButtonSegment(value: m, label: Text(m)),
+                ],
+                selected: {c.mode},
+                showSelectedIcon: false,
+                onSelectionChanged: (s) => _set(c.copyWith(mode: s.first)),
+              ),
+              if (c.isRun)
+                DropdownButton<String>(
+                  value: c.device,
+                  isDense: true,
+                  items: [
+                    const DropdownMenuItem(value: '', child: Text('Device: the toolbar\'s')),
+                    for (final d in devices) DropdownMenuItem(value: d.id, child: Text('Device: ${d.name}')),
+                    if (c.device.isNotEmpty && !devices.any((d) => d.id == c.device))
+                      DropdownMenuItem(value: c.device, child: Text('Device: ${c.device} (not connected)')),
+                  ],
+                  onChanged: (d) => _set(c.copyWith(device: d ?? '')),
+                )
+              else
+                DropdownButton<String>(
+                  value: c.platform,
+                  isDense: true,
+                  items: [
+                    for (final p in status?.buildPlatforms ?? const ['apk'])
+                      DropdownMenuItem(value: p, child: Text('Platform: $p')),
+                  ],
+                  onChanged: (p) => _set(c.copyWith(platform: p)),
+                ),
+              SizedBox(
+                width: 200,
+                child: TextField(
+                  controller: _target,
+                  style: mono,
+                  decoration: const InputDecoration(labelText: 'Entry point', hintText: 'lib/main.dart'),
+                  onChanged: (v) => _set(c.copyWith(target: v.trim())),
+                ),
+              ),
+              SizedBox(
+                width: 140,
+                child: TextField(
+                  controller: _flavor,
+                  style: mono,
+                  decoration: const InputDecoration(labelText: 'Flavor', hintText: 'none'),
+                  onChanged: (v) => _set(c.copyWith(flavor: v.trim())),
+                ),
+              ),
+              SizedBox(
+                width: 300,
+                child: TextField(
+                  controller: _args,
+                  style: mono,
+                  decoration: const InputDecoration(labelText: 'Extra arguments', hintText: '--no-pub'),
+                  onChanged: (v) =>
+                      _set(c.copyWith(extraArgs: v.split(RegExp(r'\s+')).where((a) => a.isNotEmpty).toList())),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.surfaceContainerHighest,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: SelectableText(
+                    '${files == 0 ? '' : '# writes the $files file${files == 1 ? '' : 's'} below into the project, then\n'}'
+                    '${c.command(device: state.device)}',
+                    style: mono.copyWith(fontSize: 12),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              FilledButton.icon(
+                onPressed: state.connected ? state.start : null,
+                icon: Icon(c.isRun ? Icons.play_arrow : Icons.build_outlined, size: 18),
+                label: Text(c.isRun ? 'Run' : 'Build'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _FilesHeader extends StatelessWidget {
+  const _FilesHeader({required this.state, required this.profile});
+
+  final RunnerState state;
+  final Profile profile;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 6, 12, 6),
+      child: Row(
+        children: [
+          _sectionTitle(context, 'FILES INCLUDED'),
+          const SizedBox(width: 8),
+          TextButton.icon(
+            onPressed: () async {
+              if (await confirmLeaveFile(context, state) && context.mounted) await addProfileFile(context, state);
+            },
+            icon: const Icon(Icons.add, size: 18),
+            label: const Text('Add file'),
+          ),
+          const Spacer(),
+          if (profile.files.isNotEmpty)
+            TextButton.icon(
+              onPressed: () => state.applyFiles(),
+              icon: const Icon(Icons.download_done_outlined, size: 18),
+              label: const Text('Apply to project now'),
+            ),
+          if (state.profiles?.applied != null)
+            TextButton.icon(
+              onPressed: () => state.applyFiles(restore: true),
+              icon: const Icon(Icons.restore, size: 18),
+              label: const Text('Restore project files'),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The files the profile writes into the project before each run or build.
+class _FileList extends StatelessWidget {
+  const _FileList({required this.state, required this.profile});
+
+  final RunnerState state;
+  final Profile profile;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return ListView(
+      padding: const EdgeInsets.only(bottom: 16),
+      children: [
+        for (final f in profile.files) _tile(context, theme, f),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+          child: Text(
+            profile.files.isEmpty
+                ? 'Each run or build writes the profile\'s files into the project first.'
+                : 'Each run or build writes these into the project first; the project\'s own versions come back '
+                      'when you use a profile without them. Ticked files are also passed with '
+                      '--dart-define-from-file.',
+            style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.outline),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _tile(BuildContext context, ThemeData theme, ProfileFile f) {
+    final (IconData icon, Color color, String status) = f.sameAsProject
+        ? (Icons.check_circle_outline, theme.colorScheme.primary, 'Same as the project\'s file')
+        : f.inProject
+        ? (Icons.swap_horiz, theme.colorScheme.tertiary, 'Differs from the project\'s file (written at the next run)')
+        : (Icons.add_circle_outline, theme.colorScheme.tertiary, 'Not in the project yet (written at the next run)');
+    final open = state.openPath == f.path;
+    return ListTile(
+      dense: true,
+      selected: open,
+      selectedTileColor: theme.colorScheme.secondaryContainer.withValues(alpha: 0.5),
+      contentPadding: const EdgeInsets.only(left: 12, right: 4),
+      leading: Tooltip(
+        message: status,
+        child: Icon(icon, color: color, size: 20),
+      ),
+      title: Text(
+        open && state.fileDirty ? '${f.path} •' : f.path,
+        style: mono.copyWith(fontSize: 12, fontWeight: FontWeight.w600),
+        overflow: TextOverflow.ellipsis,
+      ),
+      subtitle: Text(
+        [_size(f.size), if (state.isDefine(f.path)) '--dart-define-from-file'].join(' · '),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (!f.binary)
+            Tooltip(
+              message: 'Pass with --dart-define-from-file',
+              child: Checkbox(value: state.isDefine(f.path), onChanged: (on) => state.setDefine(f.path, on ?? false)),
+            ),
+          PopupMenuButton<String>(
+            icon: const Icon(Icons.more_vert, size: 18),
+            tooltip: 'More',
+            onSelected: (action) async {
+              switch (action) {
+                case 'project':
+                  await state.putFile(f.path, fromProject: true);
+                case 'disk':
+                  await replaceFromDisk(context, state, f.path);
+                case 'remove':
+                  await state.removeFile(f.path);
+              }
+            },
+            itemBuilder: (context) => [
+              if (f.inProject && !f.sameAsProject)
+                const PopupMenuItem(value: 'project', child: Text('Replace with the project\'s file')),
+              const PopupMenuItem(value: 'disk', child: Text('Replace from a file on disk…')),
+              const PopupMenuItem(value: 'remove', child: Text('Remove from profile')),
+            ],
+          ),
+        ],
+      ),
+      onTap: () async {
+        if (open) return;
+        if (await confirmLeaveFile(context, state)) await state.openFileAt(f.path);
+      },
     );
   }
 }
@@ -236,387 +523,6 @@ class _HeaderState extends State<_Header> {
     if (name == null || name.trim().isEmpty || name == state.selected) return;
     if (!await state.save()) return;
     await state.saveInfo(newName: name.trim());
-  }
-}
-
-/// The profile's files and run configurations.
-class _Sidebar extends StatelessWidget {
-  const _Sidebar({required this.state, required this.profile});
-
-  final RunnerState state;
-  final Profile profile;
-
-  Future<void> _open(BuildContext context, OpenItem item) async {
-    if (state.open == item) return;
-    if (await confirmLeaveFile(context, state)) await state.openItem(item);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final applied = state.profiles?.applied == profile.name;
-    Widget section(String title, String tooltip, VoidCallback onAdd) => Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 4, 0),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(
-              title,
-              style: theme.textTheme.labelSmall?.copyWith(color: theme.colorScheme.primary, letterSpacing: 1),
-            ),
-          ),
-          IconButton(tooltip: tooltip, onPressed: onAdd, icon: const Icon(Icons.add, size: 18)),
-        ],
-      ),
-    );
-    return ListView(
-      padding: const EdgeInsets.only(bottom: 16),
-      children: [
-        section('FILES', 'Add a file', () async {
-          if (await confirmLeaveFile(context, state) && context.mounted) await addProfileFile(context, state);
-        }),
-        if (profile.files.isEmpty)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-            child: Text(
-              'None yet: .env, firebase_options.dart, google-services.json…',
-              style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.outline),
-            ),
-          ),
-        for (final f in profile.files) _fileTile(context, theme, f),
-        const SizedBox(height: 8),
-        section('RUN CONFIGURATIONS', 'Add a run configuration', () async {
-          if (await confirmLeaveFile(context, state)) state.addConfig();
-        }),
-        for (final c in state.configs)
-          ListTile(
-            dense: true,
-            selected: state.open == OpenConfig(c.id),
-            selectedTileColor: theme.colorScheme.secondaryContainer.withValues(alpha: 0.5),
-            leading: Icon(c.isRun ? Icons.play_arrow_outlined : Icons.build_outlined, size: 20),
-            title: Text(c.name.isEmpty ? '(unnamed)' : c.name, style: const TextStyle(fontWeight: FontWeight.w600)),
-            subtitle: Text(
-              [
-                c.isRun ? c.mode : '${c.platform} · ${c.mode}',
-                if (c.flavor.isNotEmpty) c.flavor,
-                if (c.defineFiles.isNotEmpty) c.defineFiles.join(', '),
-              ].join(' · '),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-            trailing: state.runConfig?.id == c.id
-                ? Tooltip(
-                    message: 'Run (F5) starts this one',
-                    child: Icon(Icons.star, size: 16, color: theme.colorScheme.primary),
-                  )
-                : null,
-            onTap: () => _open(context, OpenConfig(c.id)),
-          ),
-        const Divider(height: 24),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                applied
-                    ? 'This profile\'s files are in the project now.'
-                    : 'Runs and builds write these files into the project first; the project\'s own versions '
-                          'come back when you use a profile without them.',
-                style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.outline),
-              ),
-              if (profile.files.isNotEmpty)
-                TextButton.icon(
-                  onPressed: () => state.applyFiles(),
-                  icon: const Icon(Icons.download_done_outlined, size: 18),
-                  label: const Text('Apply files to project now'),
-                ),
-              if (state.profiles?.applied != null)
-                TextButton.icon(
-                  onPressed: () => state.applyFiles(restore: true),
-                  icon: const Icon(Icons.restore, size: 18),
-                  label: const Text('Restore project files'),
-                ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _fileTile(BuildContext context, ThemeData theme, ProfileFile f) {
-    final (IconData icon, Color color, String status) = f.sameAsProject
-        ? (Icons.check_circle_outline, theme.colorScheme.primary, 'Same as the project\'s file')
-        : f.inProject
-        ? (Icons.swap_horiz, theme.colorScheme.tertiary, 'Differs from the project\'s file (written at the next run)')
-        : (Icons.add_circle_outline, theme.colorScheme.tertiary, 'Not in the project (written at the next run)');
-    final open = state.open == OpenFile(f.path);
-    return ListTile(
-      dense: true,
-      selected: open,
-      selectedTileColor: theme.colorScheme.secondaryContainer.withValues(alpha: 0.5),
-      leading: Tooltip(
-        message: status,
-        child: Icon(icon, color: color, size: 20),
-      ),
-      title: Text(
-        open && state.fileDirty ? '${f.path} •' : f.path,
-        style: mono.copyWith(fontSize: 12, fontWeight: FontWeight.w600),
-        overflow: TextOverflow.ellipsis,
-      ),
-      subtitle: Text(
-        [
-          if (f.isEnv) 'env',
-          _size(f.size),
-          if (state.configs.any((c) => c.defineFiles.contains(f.path))) 'dart-define',
-        ].join(' · '),
-      ),
-      trailing: PopupMenuButton<String>(
-        icon: const Icon(Icons.more_vert, size: 18),
-        tooltip: 'More',
-        onSelected: (action) async {
-          switch (action) {
-            case 'project':
-              await state.putFile(f.path, fromProject: true);
-            case 'disk':
-              await replaceFromDisk(context, state, f.path);
-            case 'remove':
-              await state.removeFile(f.path);
-          }
-        },
-        itemBuilder: (context) => [
-          if (f.inProject && !f.sameAsProject)
-            const PopupMenuItem(value: 'project', child: Text('Replace with the project\'s file')),
-          const PopupMenuItem(value: 'disk', child: Text('Replace from a file on disk…')),
-          const PopupMenuItem(value: 'remove', child: Text('Remove from profile')),
-        ],
-      ),
-      onTap: () => _open(context, OpenFile(f.path)),
-    );
-  }
-}
-
-/// A run configuration's form, with the command it runs.
-class _ConfigEditor extends StatefulWidget {
-  const _ConfigEditor({super.key, required this.state, required this.config});
-
-  final RunnerState state;
-  final RunConfig config;
-
-  @override
-  State<_ConfigEditor> createState() => _ConfigEditorState();
-}
-
-class _ConfigEditorState extends State<_ConfigEditor> {
-  late final _name = TextEditingController(text: widget.config.name);
-  late final _target = TextEditingController(text: widget.config.target);
-  late final _flavor = TextEditingController(text: widget.config.flavor);
-  late final _args = TextEditingController(text: widget.config.extraArgs.join(' '));
-
-  RunnerState get state => widget.state;
-  RunConfig get c => widget.config;
-
-  @override
-  void dispose() {
-    for (final t in [_name, _target, _flavor, _args]) {
-      t.dispose();
-    }
-    super.dispose();
-  }
-
-  void _set(RunConfig next) => state.updateConfig(next);
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final status = state.status;
-    final files = state.loaded?.files ?? const <ProfileFile>[];
-    final label = theme.textTheme.labelMedium?.copyWith(color: theme.colorScheme.outline);
-    Widget field(String title, Widget child) => Padding(
-      padding: const EdgeInsets.only(bottom: 16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(title, style: label),
-          const SizedBox(height: 6),
-          child,
-        ],
-      ),
-    );
-    final devices = state.devices;
-    return ListView(
-      padding: const EdgeInsets.all(20),
-      children: [
-        Row(
-          children: [
-            Expanded(
-              child: TextField(
-                controller: _name,
-                style: theme.textTheme.titleMedium,
-                decoration: const InputDecoration(labelText: 'Name'),
-                onChanged: (v) => _set(c.copyWith(name: v)),
-              ),
-            ),
-            const SizedBox(width: 12),
-            FilledButton.icon(
-              onPressed: () => state.start(c),
-              icon: Icon(c.isRun ? Icons.play_arrow : Icons.build_outlined, size: 18),
-              label: Text(c.isRun ? 'Run' : 'Build'),
-            ),
-            const SizedBox(width: 4),
-            IconButton(
-              tooltip: 'Use for Run (F5)',
-              onPressed: () => state.pickRunConfig(c.id),
-              icon: Icon(state.runConfig?.id == c.id ? Icons.star : Icons.star_border),
-            ),
-            IconButton(
-              tooltip: 'Duplicate',
-              onPressed: () => state.addConfig(from: c),
-              icon: const Icon(Icons.copy_outlined),
-            ),
-            IconButton(
-              tooltip: 'Delete',
-              onPressed: () => state.removeConfig(c.id),
-              icon: const Icon(Icons.delete_outline),
-            ),
-          ],
-        ),
-        const SizedBox(height: 20),
-        Wrap(
-          spacing: 24,
-          runSpacing: 16,
-          children: [
-            field(
-              'Command',
-              SegmentedButton<String>(
-                segments: const [
-                  ButtonSegment(
-                    value: 'run',
-                    icon: Icon(Icons.play_arrow_outlined, size: 18),
-                    label: Text('flutter run'),
-                  ),
-                  ButtonSegment(
-                    value: 'build',
-                    icon: Icon(Icons.build_outlined, size: 18),
-                    label: Text('flutter build'),
-                  ),
-                ],
-                selected: {c.kind},
-                showSelectedIcon: false,
-                onSelectionChanged: (s) => _set(c.copyWith(kind: s.first)),
-              ),
-            ),
-            field(
-              'Mode',
-              SegmentedButton<String>(
-                segments: [
-                  for (final m in status?.modes ?? const ['debug', 'profile', 'release'])
-                    ButtonSegment(value: m, label: Text(m)),
-                ],
-                selected: {c.mode},
-                showSelectedIcon: false,
-                onSelectionChanged: (s) => _set(c.copyWith(mode: s.first)),
-              ),
-            ),
-            if (c.isRun)
-              field(
-                'Device',
-                DropdownButton<String>(
-                  value: c.device,
-                  isDense: true,
-                  items: [
-                    const DropdownMenuItem(value: '', child: Text('The toolbar\'s device')),
-                    for (final d in devices) DropdownMenuItem(value: d.id, child: Text(d.name)),
-                    if (c.device.isNotEmpty && !devices.any((d) => d.id == c.device))
-                      DropdownMenuItem(value: c.device, child: Text('${c.device} (not connected)')),
-                  ],
-                  onChanged: (d) => _set(c.copyWith(device: d ?? '')),
-                ),
-              )
-            else
-              field(
-                'Platform',
-                DropdownButton<String>(
-                  value: c.platform,
-                  isDense: true,
-                  items: [
-                    for (final p in status?.buildPlatforms ?? const ['apk']) DropdownMenuItem(value: p, child: Text(p)),
-                  ],
-                  onChanged: (p) => _set(c.copyWith(platform: p)),
-                ),
-              ),
-          ],
-        ),
-        Row(
-          children: [
-            Expanded(
-              child: TextField(
-                controller: _target,
-                style: mono,
-                decoration: const InputDecoration(labelText: 'Entry point (-t)', hintText: 'lib/main.dart'),
-                onChanged: (v) => _set(c.copyWith(target: v.trim())),
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: TextField(
-                controller: _flavor,
-                style: mono,
-                decoration: const InputDecoration(labelText: 'Flavor (--flavor)', hintText: 'none'),
-                onChanged: (v) => _set(c.copyWith(flavor: v.trim())),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 20),
-        field(
-          'Pass with --dart-define-from-file',
-          files.isEmpty
-              ? Text('The profile has no files yet.', style: theme.textTheme.bodySmall)
-              : Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    for (final f in files.where((f) => !f.binary))
-                      FilterChip(
-                        label: Text(f.path, style: mono.copyWith(fontSize: 12)),
-                        selected: c.defineFiles.contains(f.path),
-                        onSelected: (on) => _set(
-                          c.copyWith(
-                            defineFiles: on ? [...c.defineFiles, f.path] : [...c.defineFiles.where((p) => p != f.path)],
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-        ),
-        TextField(
-          controller: _args,
-          style: mono,
-          decoration: const InputDecoration(
-            labelText: 'Extra arguments',
-            hintText: '--no-pub --dart-define=FOO=bar',
-            helperText: 'Separated by spaces',
-          ),
-          onChanged: (v) => _set(c.copyWith(extraArgs: v.split(RegExp(r'\s+')).where((a) => a.isNotEmpty).toList())),
-        ),
-        const SizedBox(height: 24),
-        Text('Runs', style: label),
-        const SizedBox(height: 6),
-        Container(
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: theme.colorScheme.surfaceContainerHighest,
-            borderRadius: BorderRadius.circular(8),
-          ),
-          child: SelectableText(
-            'Writes ${files.length} file${files.length == 1 ? '' : 's'} into the project, then:\n'
-            '${c.command(device: state.device)}',
-            style: mono.copyWith(fontSize: 12),
-          ),
-        ),
-      ],
-    );
   }
 }
 

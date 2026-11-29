@@ -31,19 +31,19 @@ class RunnerApi {
     }),
   );
 
-  /// Saves metadata and/or the run configurations; [newName] renames.
+  /// Saves metadata and/or the configuration; [newName] renames.
   Future<Profile> save(
     String name, {
     String? category,
     String? description,
-    List<RunConfig>? configs,
+    RunConfig? config,
     String? newName,
   }) async => Profile(
     await _m.post('/profile/save', {
       'name': name,
       'category': ?category,
       'description': ?description,
-      if (configs != null) 'configs': [for (final c in configs) c.toJson()],
+      if (config != null) 'config': config.toJson(),
       'newName': ?newName,
     }),
   );
@@ -57,7 +57,8 @@ class RunnerApi {
       (await _m.get('/profile/file', {'name': name, 'path': path}))['text'] as String?;
 
   /// Adds or replaces [path] (project-relative) with [text], the project's
-  /// current file ([fromProject]) or a file on disk ([fromPath]).
+  /// current file ([fromProject]; empty if it has none) or a file on disk
+  /// ([fromPath]).
   Future<Profile> putFile(String name, String path, {String? text, bool fromProject = false, String? fromPath}) async =>
       Profile(
         await _m.post('/profile/file/put', {
@@ -86,9 +87,10 @@ class RunnerApi {
       Device((d as Map).cast()),
   ];
 
-  /// Applies [profile]'s files (null: the project's own) and starts [config].
-  Future<Session> launch({String? profile, required RunConfig config, String? device}) async =>
-      Session(await _m.post('/launch', {'profile': profile, 'config': config.toJson(), 'device': ?device}));
+  /// Applies [profile]'s files and starts its configuration. No profile: the
+  /// project's own files and a debug run.
+  Future<Session> launch({String? profile, String? device}) async =>
+      Session(await _m.post('/launch', {'profile': profile, 'device': ?device}));
 
   Future<String> reload(String id, {bool full = false}) async =>
       (await _m.post('/reload', {'id': id, 'full': full}))['message'] as String? ?? '';
@@ -123,10 +125,7 @@ class ProfileList {
     : active = j['active'] as String?,
       applied = j['applied'] as String?,
       projectEnv = j['projectEnv'] == true,
-      profiles = [for (final p in j['profiles'] as List) ProfileSummary((p as Map).cast())],
-      defaultConfigs = [
-        for (final c in j['defaultConfigs'] as List? ?? const []) RunConfig.fromJson((c as Map).cast()),
-      ];
+      profiles = [for (final p in j['profiles'] as List) ProfileSummary((p as Map).cast())];
 
   final String? active;
 
@@ -136,9 +135,6 @@ class ProfileList {
   /// Whether the project has a `.env` a new profile can start from.
   final bool projectEnv;
   final List<ProfileSummary> profiles;
-
-  /// Run configurations offered with no profile (the project as it is).
-  final List<RunConfig> defaultConfigs;
 }
 
 class ProfileSummary {
@@ -147,27 +143,27 @@ class ProfileSummary {
       category = j['category'] as String? ?? 'other',
       description = j['description'] as String? ?? '',
       fileCount = j['files'] is int ? j['files'] as int : (j['files'] as List? ?? const []).length,
-      configCount = j['configs'] is int ? j['configs'] as int : (j['configs'] as List? ?? const []).length;
+      config = RunConfig.fromJson(((j['config'] as Map?) ?? {}).cast());
 
   final String name;
   final String category;
   final String description;
   final int fileCount;
-  final int configCount;
+
+  /// How the profile runs or builds.
+  final RunConfig config;
 }
 
-/// A profile: project files swapped in before each run or build, and run
-/// configurations.
+/// A profile: its configuration (how to run or build) and the project files
+/// it swaps in before each run or build.
 class Profile extends ProfileSummary {
   Profile(super.j)
     : dir = j['dir'] as String? ?? '',
-      files = [for (final f in j['files'] as List? ?? const []) ProfileFile((f as Map).cast())],
-      configs = [for (final c in j['configs'] as List? ?? const []) RunConfig.fromJson((c as Map).cast())];
+      files = [for (final f in j['files'] as List? ?? const []) ProfileFile((f as Map).cast())];
 
   /// `.envs/<name>`.
   final String dir;
   final List<ProfileFile> files;
-  final List<RunConfig> configs;
 }
 
 /// A project file a profile swaps in.
@@ -194,12 +190,10 @@ class ProfileFile {
   bool get isEnv => !binary && (name.startsWith('.env') || name.endsWith('.env'));
 }
 
-/// How to run or build: `flutter run`/`flutter build` options and which
-/// profile files go to `--dart-define-from-file`.
+/// A profile's configuration: `flutter run`/`flutter build` options and
+/// which of its files go to `--dart-define-from-file`.
 class RunConfig {
   const RunConfig({
-    required this.id,
-    required this.name,
     this.kind = 'run',
     this.mode = 'debug',
     this.platform = 'apk',
@@ -211,8 +205,6 @@ class RunConfig {
   });
 
   factory RunConfig.fromJson(Map<String, Object?> j) => RunConfig(
-    id: j['id'] as String? ?? '',
-    name: j['name'] as String? ?? '',
     kind: j['kind'] as String? ?? 'run',
     mode: j['mode'] as String? ?? 'debug',
     platform: j['platform'] as String? ?? 'apk',
@@ -222,9 +214,6 @@ class RunConfig {
     defineFiles: (j['defineFiles'] as List? ?? const []).cast(),
     extraArgs: (j['extraArgs'] as List? ?? const []).cast(),
   );
-
-  final String id;
-  final String name;
 
   /// `run` or `build`.
   final String kind;
@@ -237,13 +226,14 @@ class RunConfig {
 
   /// Device id; empty: the toolbar's.
   final String device;
+
+  /// Profile files passed with `--dart-define-from-file`.
   final List<String> defineFiles;
   final List<String> extraArgs;
 
   bool get isRun => kind == 'run';
 
   RunConfig copyWith({
-    String? name,
     String? kind,
     String? mode,
     String? platform,
@@ -253,8 +243,6 @@ class RunConfig {
     List<String>? defineFiles,
     List<String>? extraArgs,
   }) => RunConfig(
-    id: id,
-    name: name ?? this.name,
     kind: kind ?? this.kind,
     mode: mode ?? this.mode,
     platform: platform ?? this.platform,
@@ -266,8 +254,6 @@ class RunConfig {
   );
 
   Map<String, Object?> toJson() => {
-    'id': id,
-    'name': name,
     'kind': kind,
     'mode': mode,
     'platform': platform,
@@ -277,6 +263,9 @@ class RunConfig {
     'defineFiles': defineFiles,
     'extraArgs': extraArgs,
   };
+
+  /// Short description: `run · debug`, `build apk · release`.
+  String get summary => [isRun ? 'run' : 'build $platform', mode, if (flavor.isNotEmpty) flavor].join(' · ');
 
   /// The flutter command it runs ([device] when not pinned).
   String command({String? device}) => [
@@ -297,13 +286,19 @@ class RunConfig {
   ].join(' ');
 
   @override
-  bool operator ==(Object other) => other is RunConfig && _eq(other.toJson(), toJson());
+  bool operator ==(Object other) =>
+      other is RunConfig &&
+      other.kind == kind &&
+      other.mode == mode &&
+      other.platform == platform &&
+      other.target == target &&
+      other.flavor == flavor &&
+      other.device == device &&
+      other.defineFiles.join('\u0000') == defineFiles.join('\u0000') &&
+      other.extraArgs.join('\u0000') == extraArgs.join('\u0000');
 
   @override
-  int get hashCode => Object.hash(id, name, kind, mode, platform, target, flavor, device);
-
-  static bool _eq(Map<String, Object?> a, Map<String, Object?> b) =>
-      a.keys.every((k) => a[k] is List ? (a[k] as List).join('\u0000') == (b[k] as List).join('\u0000') : a[k] == b[k]);
+  int get hashCode => Object.hash(kind, mode, platform, target, flavor, device);
 }
 
 /// A variable of an env file (edited in the table view).
@@ -387,15 +382,9 @@ class Session {
   /// The profile's files changed since this started (they are applied, and
   /// defines compiled in, at launch).
   bool get profileChanged => json['envChanged'] == true;
-
-  /// The run configuration it started with (to launch it again).
-  RunConfig? get config => switch (json['config']) {
-    final Map c => RunConfig.fromJson(c.cast()),
-    _ => null,
-  };
   int get lastSeq => json['lastSeq'] as int? ?? 0;
 
-  String get title => config?.name ?? (isRun ? 'Run ${device ?? ''}' : 'Build ${platform ?? ''}');
+  String get title => isRun ? 'Run ${device ?? ''}' : 'Build ${platform ?? ''}';
 }
 
 class LogLine {

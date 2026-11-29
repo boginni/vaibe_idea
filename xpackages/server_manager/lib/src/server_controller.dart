@@ -241,6 +241,7 @@ class ServerController extends ChangeNotifier {
       '--project',
       dir,
       if (!allowExec) '--no-exec',
+      '--exit-on-stdin-close',
       if (tool != null) ...['--web-root', tool.buildDir!],
     ];
     status = ServerStatus.starting;

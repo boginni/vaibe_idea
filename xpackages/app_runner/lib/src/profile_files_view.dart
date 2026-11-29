@@ -14,7 +14,7 @@ const _suggestions = [
   'android/key.properties',
 ];
 
-enum _Source { project, disk, text }
+enum _Source { text, project, disk }
 
 /// Asks for a project path and where the content comes from, then adds the
 /// file to the selected profile.
@@ -72,7 +72,7 @@ class _AddFileDialog extends StatefulWidget {
 class _AddFileDialogState extends State<_AddFileDialog> {
   final _path = TextEditingController();
   final _text = TextEditingController();
-  _Source _source = _Source.project;
+  _Source _source = _Source.text;
 
   @override
   void dispose() {
@@ -122,9 +122,9 @@ class _AddFileDialogState extends State<_AddFileDialog> {
           const SizedBox(height: 16),
           SegmentedButton<_Source>(
             segments: const [
-              ButtonSegment(value: _Source.project, label: Text('Project\'s current file')),
+              ButtonSegment(value: _Source.text, label: Text('New file')),
+              ButtonSegment(value: _Source.project, label: Text('Copy from project')),
               ButtonSegment(value: _Source.disk, label: Text('File on disk')),
-              ButtonSegment(value: _Source.text, label: Text('Empty / paste')),
             ],
             selected: {_source},
             showSelectedIcon: false,
@@ -132,7 +132,9 @@ class _AddFileDialogState extends State<_AddFileDialog> {
           ),
           const SizedBox(height: 12),
           switch (_source) {
-            _Source.project => const Text('Copies what the project has at that path now; edit it afterwards.'),
+            _Source.project => const Text(
+              'Copies what the project has at that path now (an empty file if it has none); edit it afterwards.',
+            ),
             _Source.disk => TextField(
               controller: _text,
               style: mono,
@@ -151,7 +153,7 @@ class _AddFileDialogState extends State<_AddFileDialog> {
                 expands: true,
                 textAlignVertical: TextAlignVertical.top,
                 style: mono,
-                decoration: const InputDecoration(hintText: 'File content (can be empty)'),
+                decoration: const InputDecoration(hintText: 'Content (optional: leave empty and edit it afterwards)'),
               ),
             ),
           },

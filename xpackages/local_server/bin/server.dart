@@ -33,6 +33,10 @@ Future<void> main(List<String> args) async {
         defaultsTo: ServerContext.defaultIdeCommand,
         help: 'Command for "open in IDE"; {file} and {line} are replaced. '
             'VS Code: --ide "code -g {file}:{line}"')
+    ..addFlag('exit-on-stdin-close',
+        negatable: false,
+        help: 'Stop when stdin closes. For launchers: the server dies with them, '
+            'even if they are killed or start it through a wrapper (puro, fvm).')
     ..addFlag('help', abbr: 'h', negatable: false);
   final opts = parser.parse(args);
   if (opts.flag('help')) {
@@ -56,11 +60,16 @@ Future<void> main(List<String> args) async {
   }
 
   // Apps started by app-runner must not outlive the server.
+  void shutdown() {
+    AppRunnerModule.shutdown();
+    exit(0);
+  }
+
   for (final signal in [ProcessSignal.sigint, if (!Platform.isWindows) ProcessSignal.sigterm]) {
-    signal.watch().listen((_) {
-      AppRunnerModule.shutdown();
-      exit(0);
-    });
+    signal.watch().listen((_) => shutdown());
+  }
+  if (opts.flag('exit-on-stdin-close')) {
+    stdin.listen((_) {}, onDone: shutdown, onError: (_) => shutdown());
   }
 
   final port = int.parse(opts.option('port')!);
