@@ -1,4 +1,3 @@
-import '../../../domain/dto/entities/editor_settings_entity.dart';
 import '../../../domain/repositories/editor_settings_repository.dart';
 import 'editor_settings_store.dart';
 
@@ -12,17 +11,6 @@ class EditorSettingsController {
 
   final EditorSettingsRepository repository;
   final EditorSettingsStore store;
-
-  /// The loaded settings, or the defaults while they aren't ready yet.
-  EditorSettingsEntity get settings {
-    final state = store.state;
-
-    if (state is EditorSettingsStoreSuccessState) {
-      return state.settings;
-    }
-
-    return EditorSettingsEntity.defaults;
-  }
 
   /// Loads the settings once. Does nothing if they're loaded or loading.
   Future<void> init() async {

@@ -6,28 +6,29 @@ import 'package:flutter/widgets.dart';
 import '../../../domain/dto/entities/editor_action.dart';
 import '../../../domain/dto/entities/editor_settings_entity.dart';
 import 'editor_document.dart';
-import 'editor_settings_controller.dart';
 import 'editor_store.dart';
 
 /// All the editor logic: editing, caret movement and keyboard handling.
 ///
 /// Typing works by listening to raw key events: special keys (arrows,
 /// backspace, ...) run a command, and any other key inserts its character.
+///
+/// It only exists once the settings are loaded, so [settings] is always real.
+/// It holds no state of its own (everything lives in [store]), so creating a
+/// new one when the settings change is cheap and loses nothing.
 class EditorController {
   EditorController({
     required this.store,
-    required this.settingsController,
+    required this.settings,
   });
 
   final EditorStore store;
-  final EditorSettingsController settingsController;
+  final EditorSettingsEntity settings;
 
   EditorDocument get document => store.document;
 
-  EditorSettingsEntity get settings => settingsController.settings;
-
   // ---------------------------------------------------------------------------
-  // Lifecycle (called by the page)
+  // Lifecycle (called by EditorView)
   // ---------------------------------------------------------------------------
 
   void attach() {

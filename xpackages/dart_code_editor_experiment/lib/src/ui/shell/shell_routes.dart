@@ -2,7 +2,6 @@ import 'package:custom_go_router/custom_go_router.dart';
 import 'package:flutter/material.dart';
 
 import '../app/app_dependencies.dart';
-import '../editor/controllers/editor_controller.dart';
 import '../editor/controllers/editor_settings_controller.dart';
 import '../editor/controllers/editor_settings_store.dart';
 import '../editor/controllers/editor_store.dart';
@@ -48,12 +47,10 @@ class ShellRoute extends AppRoute {
       store: homeStore,
       shortenHistoryStore: shortenHistoryStore,
     ),
-    editorController: EditorController(
-      store: editorStore,
-      settingsController: EditorSettingsController(
-        AppDependencies.get(),
-        store: editorSettingsStore,
-      ),
+    editorStore: editorStore,
+    editorSettingsController: EditorSettingsController(
+      AppDependencies.get(),
+      store: editorSettingsStore,
     ),
   );
 

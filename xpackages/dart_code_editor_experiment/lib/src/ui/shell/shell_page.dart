@@ -39,6 +39,9 @@ class _ShellPageState extends State<ShellPage> {
 
   @override
   Widget build(BuildContext context) {
-    return EditorPage(controller: controller.editorController);
+    return EditorPage(
+      store: controller.editorStore,
+      settingsController: controller.editorSettingsController,
+    );
   }
 }

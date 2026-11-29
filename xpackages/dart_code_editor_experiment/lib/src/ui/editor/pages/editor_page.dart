@@ -6,11 +6,19 @@ import '../components/editor_view.dart';
 import '../controllers/editor_controller.dart';
 import '../controllers/editor_settings_controller.dart';
 import '../controllers/editor_settings_store.dart';
+import '../controllers/editor_store.dart';
 
+/// Loads the settings first; the editor (and its controller) only exists
+/// once they're ready.
 class EditorPage extends StatefulWidget {
-  const EditorPage({required this.controller, super.key});
+  const EditorPage({
+    required this.store,
+    required this.settingsController,
+    super.key,
+  });
 
-  final EditorController controller;
+  final EditorStore store;
+  final EditorSettingsController settingsController;
 
   @override
   State<EditorPage> createState() {
@@ -19,29 +27,19 @@ class EditorPage extends StatefulWidget {
 }
 
 class _EditorPageState extends State<EditorPage> {
-  EditorController get controller => widget.controller;
+  EditorStore get store => widget.store;
 
-  EditorSettingsController get settingsController =>
-      controller.settingsController;
+  EditorSettingsController get settingsController => widget.settingsController;
 
   @override
   void initState() {
     super.initState();
-
-    controller.attach();
 
     WidgetsBinding.instance.addPostFrameCallback(_loadSettings);
   }
 
   void _loadSettings(Duration _) {
     settingsController.init();
-  }
-
-  @override
-  void dispose() {
-    controller.detach();
-
-    super.dispose();
   }
 
   @override
@@ -52,8 +50,11 @@ class _EditorPageState extends State<EditorPage> {
         child: ValueListenableBuilder(
           valueListenable: settingsController.store,
           builder: (context, value, child) => switch (value) {
-            EditorSettingsStoreSuccessState() => EditorView(
-              controller: controller,
+            EditorSettingsStoreSuccessState(:final settings) => EditorView(
+              controller: EditorController(
+                store: store,
+                settings: settings,
+              ),
             ),
             EditorSettingsStoreFailureState() => EditorSettingsFailureComponent(
               onRetry: settingsController.loadSettings,
@@ -63,7 +64,7 @@ class _EditorPageState extends State<EditorPage> {
         ),
       ),
       bottomNavigationBar: ValueListenableBuilder(
-        valueListenable: controller.store,
+        valueListenable: store,
         builder: (context, document, child) => EditorStatusBar(
           document: document,
         ),
