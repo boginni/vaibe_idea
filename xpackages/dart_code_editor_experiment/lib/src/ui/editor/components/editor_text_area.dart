@@ -35,7 +35,6 @@ class EditorTextArea extends StatelessWidget {
         behavior: HitTestBehavior.opaque,
         onTapDown: (details) => onTapDown(details.localPosition),
         child: CustomPaint(
-          key: store.textAreaKey,
           painter: _TextPainter(
             store: store,
             textColor: colors.onSurface,

@@ -12,7 +12,6 @@ class EditorStore extends ChangeNotifier
   final focusNode = FocusNode(debugLabel: 'Editor');
   final verticalScroll = ScrollController();
   final horizontalScroll = ScrollController();
-  final textAreaKey = GlobalKey();
   final caretVisible = ValueNotifier(true);
 
   late final metrics = EditorMetrics();

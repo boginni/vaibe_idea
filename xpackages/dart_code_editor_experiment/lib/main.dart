@@ -11,14 +11,6 @@ void main() {
   AppDependencies.init();
 
   runApp(
-
-
-
-
-
-
-
-
     AppWidget(
       controller: AppController(
         AppDependencies.get(),

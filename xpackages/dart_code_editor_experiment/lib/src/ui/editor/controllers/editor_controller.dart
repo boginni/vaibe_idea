@@ -1,23 +1,21 @@
 import 'dart:async';
 
-import 'package:flutter/widgets.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 
 import 'editor_document.dart';
 import 'editor_store.dart';
 
-/// All the editor logic: editing commands, caret movement, keyboard handling
-/// and the connection to the platform keyboard (IME).
+/// All the editor logic: editing, caret movement and keyboard handling.
 ///
-/// It is the keyboard client itself ([DeltaTextInputClient]), so the
-/// platform sends typed text straight here — no TextField involved.
-class EditorController with TextInputClient, DeltaTextInputClient {
+/// Typing works by listening to raw key events: special keys (arrows,
+/// backspace, ...) run a command, and any other key inserts its character.
+class EditorController {
   EditorController({required this.store, this.tabSize = 2});
 
   final EditorStore store;
   final int tabSize;
 
-  TextInputConnection? _connection;
   Timer? _blinkTimer;
 
   EditorDocument get document => store.document;
@@ -26,11 +24,12 @@ class EditorController with TextInputClient, DeltaTextInputClient {
   // Lifecycle (called by the page)
   // ---------------------------------------------------------------------------
 
-  void attach() => store.focusNode.addListener(_onFocusChanged);
+  void attach() {
+    store.focusNode.addListener(_onFocusChanged);
+  }
 
   void detach() {
     store.focusNode.removeListener(_onFocusChanged);
-    _closeKeyboard();
     _blinkTimer?.cancel();
   }
 
@@ -43,7 +42,6 @@ class EditorController with TextInputClient, DeltaTextInputClient {
     _update(document.replace(offset, offset, text));
   }
 
-  /// Breaks the line, keeping the current line's indentation.
   void newline() {
     final indent = RegExp('^ *').stringMatch(document.currentLine)!;
     final column = document.caret.column;
@@ -52,7 +50,9 @@ class EditorController with TextInputClient, DeltaTextInputClient {
 
   void backspace() {
     final offset = document.caretOffset;
-    if (offset > 0) _update(document.replace(offset - 1, offset, ''));
+    if (offset > 0) {
+      _update(document.replace(offset - 1, offset, ''));
+    }
   }
 
   void deleteForward() {
@@ -67,22 +67,30 @@ class EditorController with TextInputClient, DeltaTextInputClient {
   // ---------------------------------------------------------------------------
 
   void moveCaretTo(CaretPosition position) =>
-      _update(document.copyWith(caret: position, composing: TextRange.empty));
+      _update(document.copyWith(caret: position));
 
   void moveLeft() {
     final (:line, :column) = document.caret;
+
     if (column > 0) {
       moveCaretTo((line: line, column: column - 1));
-    } else if (line > 0) {
+      return;
+    }
+
+    if (line > 0) {
       moveCaretTo((line: line - 1, column: document.lines[line - 1].length));
     }
   }
 
   void moveRight() {
     final (:line, :column) = document.caret;
+
     if (column < document.currentLine.length) {
       moveCaretTo((line: line, column: column + 1));
-    } else if (line < document.lineCount - 1) {
+      return;
+    }
+
+    if (line < document.lineCount - 1) {
       moveCaretTo((line: line + 1, column: 0));
     }
   }
@@ -99,12 +107,19 @@ class EditorController with TextInputClient, DeltaTextInputClient {
 
   void _moveVertically(int delta) {
     final target = document.caret.line + delta;
-    if (target < 0) return moveLineStart();
-    if (target >= document.lineCount) return moveLineEnd();
+
+    if (target < 0) {
+      return moveLineStart();
+    }
+
+    if (target >= document.lineCount) {
+      return moveLineEnd();
+    }
 
     final column = store.preferredColumn ?? document.caret.column;
+
     moveCaretTo((line: target, column: column));
-    store.preferredColumn = column; // set after: moveCaretTo resets it
+    store.preferredColumn = column;
   }
 
   // ---------------------------------------------------------------------------
@@ -125,41 +140,51 @@ class EditorController with TextInputClient, DeltaTextInputClient {
     LogicalKeyboardKey.tab: () => insertText(' ' * tabSize),
   };
 
-  /// Navigation/editing keys. Printable characters are ignored here so they
-  /// reach the keyboard (IME), which sends them back as text deltas.
   KeyEventResult onKeyEvent(FocusNode node, KeyEvent event) {
+    // We only care about presses (and repeats while a key is held down).
+    if (event is KeyUpEvent) return KeyEventResult.ignored;
+
+    // 1. A special key: run its command.
     final action = _keyBindings[event.logicalKey];
-    final isComposing = !document.composing.isCollapsed;
-    if (event is KeyUpEvent || action == null || isComposing) {
-      return KeyEventResult.ignored;
+    if (action != null) {
+      action();
+      return KeyEventResult.handled;
     }
-    action();
-    return KeyEventResult.handled;
+
+    // 2. A key that produces a character: type it.
+    final character = event.character;
+    if (character != null && _isPrintable(character) && !_isShortcut()) {
+      insertText(character);
+      return KeyEventResult.handled;
+    }
+
+    // 3. Anything else (Shift alone, F5, Ctrl+S...): not ours.
+    return KeyEventResult.ignored;
   }
+
+  /// Filters out invisible control characters some platforms report.
+  static bool _isPrintable(String character) =>
+      character.runes.every((rune) => rune >= 0x20 && rune != 0x7F);
+
+  /// Ctrl+X / Cmd+X are shortcuts, not text.
+  static bool _isShortcut() =>
+      HardwareKeyboard.instance.isControlPressed ||
+      HardwareKeyboard.instance.isMetaPressed;
 
   void onTapDown(Offset localPosition) {
     moveCaretTo(store.metrics.positionAt(localPosition));
-    if (store.focusNode.hasFocus) {
-      _openKeyboard(); // re-shows a dismissed soft keyboard
-    } else {
-      store.focusNode.requestFocus();
-    }
+    store.focusNode.requestFocus();
   }
 
   // ---------------------------------------------------------------------------
   // The single place where the document changes
   // ---------------------------------------------------------------------------
 
-  void _update(EditorDocument next, {bool fromKeyboard = false}) {
+  void _update(EditorDocument next) {
     store.preferredColumn = null;
     store.document = next;
-    // The keyboard keeps its own copy of the text; tell it about our edits.
-    if (!fromKeyboard) _connection?.setEditingState(currentTextEditingValue);
     _restartBlink();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _scrollToCaret();
-      _sendCaretRectToKeyboard();
-    });
+    WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToCaret());
   }
 
   // ---------------------------------------------------------------------------
@@ -168,33 +193,40 @@ class EditorController with TextInputClient, DeltaTextInputClient {
 
   void _onFocusChanged() {
     if (store.focusNode.hasFocus) {
-      _openKeyboard();
       _restartBlink();
-    } else {
-      _closeKeyboard();
-      _blinkTimer?.cancel();
-      store.caretVisible.value = false;
+      return;
     }
+
+    _blinkTimer?.cancel();
+    store.caretVisible.value = false;
   }
 
   void _restartBlink() {
     _blinkTimer?.cancel();
-    if (!store.focusNode.hasFocus) return;
-    store.caretVisible.value = true;
-    _blinkTimer = Timer.periodic(const Duration(milliseconds: 530), (_) {
-      store.caretVisible.value = !store.caretVisible.value;
-    });
+
+    if (store.focusNode.hasFocus) {
+      store.caretVisible.value = true;
+
+      _blinkTimer = Timer.periodic(const Duration(milliseconds: 530), (_) {
+        store.caretVisible.value = !store.caretVisible.value;
+      });
+    }
   }
 
   void _scrollToCaret() {
     final caret = store.metrics.caretRect(document.caret);
+
     _reveal(store.verticalScroll, caret.top, caret.bottom);
     _reveal(store.horizontalScroll, caret.left - 24, caret.right + 24);
   }
 
   static void _reveal(ScrollController scroll, double start, double end) {
-    if (!scroll.hasClients) return;
+    if (!scroll.hasClients) {
+      return;
+    }
+
     final position = scroll.position;
+
     if (start < position.pixels) {
       scroll.jumpTo(start.clamp(0, position.maxScrollExtent));
     } else if (end > position.pixels + position.viewportDimension) {
@@ -203,133 +235,4 @@ class EditorController with TextInputClient, DeltaTextInputClient {
       );
     }
   }
-
-  // ---------------------------------------------------------------------------
-  // Platform keyboard (IME)
-  // ---------------------------------------------------------------------------
-
-  void _openKeyboard() {
-    if (_connection?.attached ?? false) return _connection!.show();
-
-    _connection =
-        TextInput.attach(
-            this,
-            const TextInputConfiguration(
-              inputType: TextInputType.multiline,
-              inputAction: TextInputAction.newline,
-              enableDeltaModel:
-                  true, // send us *what changed*, not the whole text
-              autocorrect: false,
-              enableSuggestions: false,
-            ),
-          )
-          ..setEditingState(currentTextEditingValue)
-          ..show();
-    WidgetsBinding.instance.addPostFrameCallback(
-      (_) => _sendCaretRectToKeyboard(),
-    );
-  }
-
-  void _closeKeyboard() {
-    _connection?.close();
-    _connection = null;
-  }
-
-  /// Lets the keyboard place its suggestion popup next to the caret.
-  void _sendCaretRectToKeyboard() {
-    final box = store.textAreaKey.currentContext?.findRenderObject();
-    final connection = _connection;
-    if (connection == null || box is! RenderBox || !box.hasSize) return;
-    connection
-      ..setEditableSizeAndTransform(box.size, box.getTransformTo(null))
-      ..setCaretRect(store.metrics.caretRect(document.caret));
-  }
-
-  @override
-  TextEditingValue get currentTextEditingValue => TextEditingValue(
-    text: document.text,
-    selection: TextSelection.collapsed(offset: document.caretOffset),
-    composing: document.composing,
-  );
-
-  @override
-  void updateEditingValueWithDeltas(List<TextEditingDelta> deltas) {
-    var next = document;
-    for (final delta in deltas) {
-      next = _applyDelta(next, delta);
-    }
-    _update(next, fromKeyboard: true);
-  }
-
-  EditorDocument _applyDelta(EditorDocument doc, TextEditingDelta delta) {
-    final caret = delta.selection.isValid ? delta.selection.extentOffset : null;
-    final composing = delta.composing;
-    return switch (delta) {
-      TextEditingDeltaInsertion(:final insertionOffset, :final textInserted) =>
-        doc.replace(
-          insertionOffset,
-          insertionOffset,
-          textInserted,
-          caretOffset: caret,
-          composing: composing,
-        ),
-      TextEditingDeltaDeletion(:final deletedRange) => doc.replace(
-        deletedRange.start,
-        deletedRange.end,
-        '',
-        caretOffset: caret,
-        composing: composing,
-      ),
-      TextEditingDeltaReplacement(
-        :final replacedRange,
-        :final replacementText,
-      ) =>
-        doc.replace(
-          replacedRange.start,
-          replacedRange.end,
-          replacementText,
-          caretOffset: caret,
-          composing: composing,
-        ),
-      _ => doc.copyWith(
-        // only the caret / composing range changed
-        caret: caret == null ? null : doc.positionOf(caret),
-        composing: composing,
-      ),
-    };
-  }
-
-  /// Fallback when deltas are not available: the whole text is replaced.
-  @override
-  void updateEditingValue(TextEditingValue value) => _update(
-    document.replace(
-      0,
-      document.text.length,
-      value.text,
-      caretOffset: value.selection.isValid
-          ? value.selection.extentOffset
-          : null,
-      composing: value.composing,
-    ),
-    fromKeyboard: true,
-  );
-
-  @override
-  void connectionClosed() => _connection = null;
-
-  @override
-  AutofillScope? get currentAutofillScope => null;
-
-  // Newlines arrive as "\n" insertions because the input type is multiline.
-  @override
-  void performAction(TextInputAction action) {}
-
-  @override
-  void performPrivateCommand(String action, Map<String, dynamic> data) {}
-
-  @override
-  void updateFloatingCursor(RawFloatingCursorPoint point) {}
-
-  @override
-  void showAutocorrectionPromptRect(int start, int end) {}
 }

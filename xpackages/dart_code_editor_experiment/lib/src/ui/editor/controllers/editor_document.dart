@@ -1,7 +1,5 @@
 import 'dart:math' as math;
 
-import 'package:flutter/services.dart';
-
 /// Where the caret is. Both values are zero based.
 typedef CaretPosition = ({int line, int column});
 
@@ -9,12 +7,11 @@ typedef CaretPosition = ({int line, int column});
 ///
 /// Positions can be expressed two ways:
 /// * [CaretPosition] (line + column) — what the UI uses.
-/// * a flat offset into [text] — what the platform keyboard (IME) uses.
+/// * a flat offset into [text] — handy for inserting/removing text.
 class EditorDocument {
   const EditorDocument({
     required this.lines,
     this.caret = (line: 0, column: 0),
-    this.composing = TextRange.empty,
   });
 
   factory EditorDocument.fromText(String text) =>
@@ -22,9 +19,6 @@ class EditorDocument {
 
   final List<String> lines;
   final CaretPosition caret;
-
-  /// Text the keyboard is still composing (e.g. a word suggestion).
-  final TextRange composing;
 
   String get text => lines.join('\n');
 
@@ -61,14 +55,12 @@ class EditorDocument {
   }
 
   /// Replaces the flat range `[start, end)` with [replacement].
-  /// The caret lands after the inserted text unless [caretOffset] is given.
+  /// The caret lands right after the inserted text.
   EditorDocument replace(
     int start,
     int end,
-    String replacement, {
-    int? caretOffset,
-    TextRange composing = TextRange.empty,
-  }) {
+    String replacement,
+  ) {
     final from = positionOf(math.min(start, end));
     final to = positionOf(math.max(start, end));
     final inserted = _normalize(replacement);
@@ -82,17 +74,13 @@ class EditorDocument {
         '$before$inserted$after'.split('\n'),
       );
 
-    final updated = EditorDocument(lines: newLines, composing: composing);
-    final caret = caretOffset ?? offsetOf(from) + inserted.length;
+    final updated = EditorDocument(lines: newLines);
+    final caret = offsetOf(from) + inserted.length;
     return updated.copyWith(caret: updated.positionOf(caret));
   }
 
-  EditorDocument copyWith({CaretPosition? caret, TextRange? composing}) =>
-      EditorDocument(
-        lines: lines,
-        caret: clamp(caret ?? this.caret),
-        composing: composing ?? this.composing,
-      );
+  EditorDocument copyWith({CaretPosition? caret}) =>
+      EditorDocument(lines: lines, caret: clamp(caret ?? this.caret));
 
   static String _normalize(String text) =>
       text.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
