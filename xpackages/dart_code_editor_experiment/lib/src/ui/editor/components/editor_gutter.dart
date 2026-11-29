@@ -12,12 +12,12 @@ class EditorGutter extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    final width = store.metrics.gutterWidth(store.document.lineCount);
+
     return ColoredBox(
       color: colors.surfaceContainerHighest,
       child: CustomPaint(
-        size: Size.fromWidth(
-          store.metrics.gutterWidth(store.document.lineCount),
-        ),
+        size: Size.fromWidth(width),
         painter: _GutterPainter(
           store: store,
           color: colors.onSurfaceVariant.withValues(alpha: 0.6),
@@ -39,6 +39,9 @@ class _GutterPainter extends CustomPainter {
   final Color color;
   final Color activeColor;
 
+  /// Space between the numbers and the text area.
+  static const rightMargin = 12.0;
+
   @override
   void paint(Canvas canvas, Size size) {
     final document = store.document;
@@ -50,25 +53,25 @@ class _GutterPainter extends CustomPainter {
 
     for (var line = first; line <= last; line++) {
       final isCurrent = line == document.caret.line;
-      final number = TextPainter(
-        text: TextSpan(
-          text: '${line + 1}',
-          style: EditorMetrics.textStyle.copyWith(
-            color: isCurrent ? activeColor : color,
-          ),
-        ),
-        textDirection: TextDirection.ltr,
-      )..layout();
-      // Right-aligned, 12px from the edge.
-      number.paint(
-        canvas,
-        Offset(size.width - number.width - 12, metrics.lineTop(line)),
+      final style = EditorMetrics.textStyle.copyWith(
+        color: isCurrent ? activeColor : color,
       );
+
+      final number = TextPainter(
+        text: TextSpan(text: '${line + 1}', style: style),
+        textDirection: TextDirection.ltr,
+      );
+      number.layout();
+
+      final rightAligned = size.width - number.width - rightMargin;
+      number.paint(canvas, Offset(rightAligned, metrics.lineTop(line)));
+
       number.dispose();
     }
   }
 
   @override
-  bool shouldRepaint(_GutterPainter old) =>
-      old.color != color || old.activeColor != activeColor;
+  bool shouldRepaint(_GutterPainter old) {
+    return old.color != color || old.activeColor != activeColor;
+  }
 }

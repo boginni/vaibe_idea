@@ -17,7 +17,9 @@ class EditorController {
 
   final EditorStore store;
 
-  EditorDocument get document => store.document;
+  EditorDocument get document {
+    return store.document;
+  }
 
   // ---------------------------------------------------------------------------
   // Lifecycle (called by the page)
@@ -38,35 +40,46 @@ class EditorController {
 
   void insertText(String text) {
     final offset = document.caretOffset;
+
     _update(document.replace(offset, offset, text));
   }
 
+  /// Breaks the line, keeping the current line's indentation.
   void newline() {
-    final indent = RegExp('^ *').stringMatch(document.currentLine)!;
+    final indent = RegExp('^ *').stringMatch(document.currentLine) ?? '';
     final column = document.caret.column;
-    insertText('\n${indent.substring(0, column.clamp(0, indent.length))}');
+    final keptIndent = indent.substring(0, column.clamp(0, indent.length));
+
+    insertText('\n$keptIndent');
   }
 
   void backspace() {
     final offset = document.caretOffset;
-    if (offset > 0) {
-      _update(document.replace(offset - 1, offset, ''));
+
+    if (offset == 0) {
+      return;
     }
+
+    _update(document.replace(offset - 1, offset, ''));
   }
 
   void deleteForward() {
     final offset = document.caretOffset;
-    if (offset < document.text.length) {
-      _update(document.replace(offset, offset + 1, ''));
+
+    if (offset >= document.text.length) {
+      return;
     }
+
+    _update(document.replace(offset, offset + 1, ''));
   }
 
   // ---------------------------------------------------------------------------
   // Caret movement
   // ---------------------------------------------------------------------------
 
-  void moveCaretTo(CaretPosition position) =>
-      _update(document.copyWith(caret: position));
+  void moveCaretTo(CaretPosition position) {
+    _update(document.copyWith(caret: position));
+  }
 
   void moveLeft() {
     final CaretPosition(:line, :column) = document.caret;
@@ -76,11 +89,13 @@ class EditorController {
       return;
     }
 
-    if (line > 0) {
-      moveCaretTo(
-        CaretPosition(line: line - 1, column: document.lines[line - 1].length),
-      );
+    if (line == 0) {
+      return;
     }
+
+    final previousLineLength = document.lines[line - 1].length;
+
+    moveCaretTo(CaretPosition(line: line - 1, column: previousLineLength));
   }
 
   void moveRight() {
@@ -91,36 +106,50 @@ class EditorController {
       return;
     }
 
-    if (line < document.lineCount - 1) {
-      moveCaretTo(CaretPosition(line: line + 1, column: 0));
+    final isLastLine = line == document.lineCount - 1;
+
+    if (isLastLine) {
+      return;
     }
+
+    moveCaretTo(CaretPosition(line: line + 1, column: 0));
   }
 
-  void moveUp() => _moveVertically(-1);
+  void moveUp() {
+    _moveVertically(-1);
+  }
 
-  void moveDown() => _moveVertically(1);
+  void moveDown() {
+    _moveVertically(1);
+  }
 
-  void moveLineStart() => moveCaretTo(document.caret.copyWith(column: 0));
+  void moveLineStart() {
+    moveCaretTo(document.caret.copyWith(column: 0));
+  }
 
-  void moveLineEnd() => moveCaretTo(
-    document.caret.copyWith(column: document.currentLine.length),
-  );
+  void moveLineEnd() {
+    final lineLength = document.currentLine.length;
+
+    moveCaretTo(document.caret.copyWith(column: lineLength));
+  }
 
   void _moveVertically(int delta) {
     final target = document.caret.line + delta;
 
     if (target < 0) {
-      return moveLineStart();
+      moveLineStart();
+      return;
     }
 
     if (target >= document.lineCount) {
-      return moveLineEnd();
+      moveLineEnd();
+      return;
     }
 
     final column = store.preferredColumn ?? document.caret.column;
 
     moveCaretTo(CaretPosition(line: target, column: column));
-    store.preferredColumn = column;
+    store.preferredColumn = column; // set after: moveCaretTo resets it
   }
 
   // ---------------------------------------------------------------------------
@@ -138,8 +167,12 @@ class EditorController {
     LogicalKeyboardKey.delete: deleteForward,
     LogicalKeyboardKey.enter: newline,
     LogicalKeyboardKey.numpadEnter: newline,
-    LogicalKeyboardKey.tab: () => insertText(' ' * store.tabSize),
+    LogicalKeyboardKey.tab: insertTab,
   };
+
+  void insertTab() {
+    insertText(' ' * store.tabSize);
+  }
 
   KeyEventResult onKeyEvent(FocusNode node, KeyEvent event) {
     // We only care about presses (and repeats while a key is held down).
@@ -149,6 +182,7 @@ class EditorController {
 
     // 1. A special key: run its command.
     final action = _keyBindings[event.logicalKey];
+
     if (action != null) {
       action();
       return KeyEventResult.handled;
@@ -156,26 +190,44 @@ class EditorController {
 
     // 2. A key that produces a character: type it.
     final character = event.character;
-    if (character != null && _isPrintable(character) && !_isShortcut()) {
-      insertText(character);
-      return KeyEventResult.handled;
+
+    if (character == null || _isShortcut()) {
+      return KeyEventResult.ignored;
     }
 
-    // 3. Anything else (Shift alone, F5, Ctrl+S...): not ours.
-    return KeyEventResult.ignored;
+    if (_isPrintable(character) == false) {
+      return KeyEventResult.ignored;
+    }
+
+    insertText(character);
+
+    return KeyEventResult.handled;
   }
 
   /// Filters out invisible control characters some platforms report.
-  static bool _isPrintable(String character) =>
-      character.runes.every((rune) => rune >= 0x20 && rune != 0x7F);
+  static bool _isPrintable(String character) {
+    for (final rune in character.runes) {
+      final isControlCharacter = rune < 0x20 || rune == 0x7F;
+
+      if (isControlCharacter) {
+        return false;
+      }
+    }
+
+    return true;
+  }
 
   /// Ctrl+X / Cmd+X are shortcuts, not text.
-  static bool _isShortcut() =>
-      HardwareKeyboard.instance.isControlPressed ||
-      HardwareKeyboard.instance.isMetaPressed;
+  static bool _isShortcut() {
+    final keyboard = HardwareKeyboard.instance;
+
+    return keyboard.isControlPressed || keyboard.isMetaPressed;
+  }
 
   void onTapDown(Offset localPosition) {
-    moveCaretTo(store.metrics.positionAt(localPosition));
+    final position = store.metrics.positionAt(localPosition);
+
+    moveCaretTo(position);
     store.focusNode.requestFocus();
   }
 
@@ -186,8 +238,14 @@ class EditorController {
   void _update(EditorDocument next) {
     store.preferredColumn = null;
     store.document = next;
+
     _restartBlink();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToCaret());
+
+    WidgetsBinding.instance.addPostFrameCallback(_scrollToCaretAfterFrame);
+  }
+
+  void _scrollToCaretAfterFrame(Duration _) {
+    _scrollToCaret();
   }
 
   // ---------------------------------------------------------------------------
@@ -207,13 +265,21 @@ class EditorController {
   void _restartBlink() {
     store.blinkTimer?.cancel();
 
-    if (store.focusNode.hasFocus) {
-      store.caretVisible.value = true;
-
-      store.blinkTimer = Timer.periodic(const Duration(milliseconds: 530), (_) {
-        store.caretVisible.value = !store.caretVisible.value;
-      });
+    if (store.focusNode.hasFocus == false) {
+      return;
     }
+
+    store.caretVisible.value = true;
+    store.blinkTimer = Timer.periodic(
+      const Duration(milliseconds: 530),
+      _toggleCaret,
+    );
+  }
+
+  void _toggleCaret(Timer _) {
+    final isVisible = store.caretVisible.value;
+
+    store.caretVisible.value = isVisible == false;
   }
 
   void _scrollToCaret() {
@@ -223,22 +289,25 @@ class EditorController {
     _reveal(store.horizontalScroll, caret.left - 24, caret.right + 24);
   }
 
+  /// Scrolls just enough to make `[start, end]` visible.
   void _reveal(ScrollController scroll, double start, double end) {
-    if (!scroll.hasClients) {
+    if (scroll.hasClients == false) {
       return;
     }
 
     final position = scroll.position;
+    final viewportStart = position.pixels;
+    final viewportEnd = position.pixels + position.viewportDimension;
 
-    if (start < position.pixels) {
+    if (start < viewportStart) {
       scroll.jumpTo(start.clamp(0, position.maxScrollExtent));
       return;
     }
 
-    if (end > position.pixels + position.viewportDimension) {
-      scroll.jumpTo(
-        (end - position.viewportDimension).clamp(0, position.maxScrollExtent),
-      );
+    if (end > viewportEnd) {
+      final target = end - position.viewportDimension;
+
+      scroll.jumpTo(target.clamp(0, position.maxScrollExtent));
     }
   }
 }

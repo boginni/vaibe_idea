@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../controllers/editor_metrics.dart';
@@ -20,20 +22,24 @@ class EditorTextArea extends StatelessWidget {
 
   final ValueChanged<Offset> onTapDown;
 
+  void _handleTapDown(TapDownDetails details) {
+    onTapDown(details.localPosition);
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final content = store.metrics.contentSize(store.document);
     final size = Size(
-      content.width > minSize.width ? content.width : minSize.width,
-      content.height > minSize.height ? content.height : minSize.height,
+      math.max(content.width, minSize.width),
+      math.max(content.height, minSize.height),
     );
 
     return MouseRegion(
       cursor: SystemMouseCursors.text,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTapDown: (details) => onTapDown(details.localPosition),
+        onTapDown: _handleTapDown,
         child: CustomPaint(
           painter: _TextPainter(
             store: store,
@@ -69,38 +75,40 @@ class _TextPainter extends CustomPainter {
     final document = store.document;
     final metrics = store.metrics;
 
-    // Current line highlight.
-    canvas.drawRect(
-      Rect.fromLTWH(
-        0,
-        metrics.lineTop(document.caret.line),
-        size.width,
-        metrics.lineHeight,
-      ),
-      Paint()..color = currentLineColor,
-    );
+    _paintCurrentLine(canvas, size, metrics.lineTop(document.caret.line));
 
     final style = EditorMetrics.textStyle.copyWith(color: textColor);
     final (first, last) = metrics.visibleLines(
       store.verticalScroll,
       document.lineCount,
     );
+
     for (var line = first; line <= last; line++) {
       final painter = TextPainter(
         text: TextSpan(text: document.lines[line], style: style),
         textDirection: TextDirection.ltr,
-      )..layout();
-      painter.paint(
-        canvas,
-        Offset(EditorMetrics.padding, metrics.lineTop(line)),
       );
+      painter.layout();
+
+      final origin = Offset(EditorMetrics.padding, metrics.lineTop(line));
+      painter.paint(canvas, origin);
+
       painter.dispose();
     }
   }
 
+  void _paintCurrentLine(Canvas canvas, Size size, double top) {
+    final rect = Rect.fromLTWH(0, top, size.width, store.metrics.lineHeight);
+    final paint = Paint()..color = currentLineColor;
+
+    canvas.drawRect(rect, paint);
+  }
+
   @override
-  bool shouldRepaint(_TextPainter old) =>
-      old.textColor != textColor || old.currentLineColor != currentLineColor;
+  bool shouldRepaint(_TextPainter old) {
+    return old.textColor != textColor ||
+        old.currentLineColor != currentLineColor;
+  }
 }
 
 class _CaretPainter extends CustomPainter {
@@ -112,13 +120,20 @@ class _CaretPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (!store.caretVisible.value) return;
-    canvas.drawRect(
-      store.metrics.caretRect(store.document.caret),
-      Paint()..color = color,
-    );
+    final isHidden = store.caretVisible.value == false;
+
+    if (isHidden) {
+      return;
+    }
+
+    final rect = store.metrics.caretRect(store.document.caret);
+    final paint = Paint()..color = color;
+
+    canvas.drawRect(rect, paint);
   }
 
   @override
-  bool shouldRepaint(_CaretPainter old) => old.color != color;
+  bool shouldRepaint(_CaretPainter old) {
+    return old.color != color;
+  }
 }

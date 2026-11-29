@@ -15,79 +15,100 @@ class EditorDocument {
     this.caret = CaretPosition.zero,
   });
 
-  factory EditorDocument.fromText(String text) =>
-      EditorDocument(lines: _normalize(text).split('\n'));
+  factory EditorDocument.fromText(String text) {
+    final lines = _normalize(text).split('\n');
+
+    return EditorDocument(lines: lines);
+  }
 
   final List<String> lines;
   final CaretPosition caret;
 
-  String get text => lines.join('\n');
+  String get text {
+    return lines.join('\n');
+  }
 
-  int get lineCount => lines.length;
+  int get lineCount {
+    return lines.length;
+  }
 
-  String get currentLine => lines[caret.line];
+  String get currentLine {
+    return lines[caret.line];
+  }
 
-  int get caretOffset => offsetOf(caret);
+  int get caretOffset {
+    return offsetOf(caret);
+  }
 
-  int get longestLineLength =>
-      lines.fold(0, (a, line) => math.max(a, line.length));
+  int get longestLineLength {
+    var longest = 0;
+
+    for (final line in lines) {
+      longest = math.max(longest, line.length);
+    }
+
+    return longest;
+  }
 
   int offsetOf(CaretPosition position) {
     var offset = position.column;
+
     for (var i = 0; i < position.line; i++) {
       offset += lines[i].length + 1; // +1 for the '\n'
     }
+
     return offset;
   }
 
   CaretPosition positionOf(int offset) {
     var remaining = math.max(0, offset);
+
     for (var i = 0; i < lines.length; i++) {
       if (remaining <= lines[i].length) {
         return CaretPosition(line: i, column: remaining);
       }
+
       remaining -= lines[i].length + 1;
     }
+
     return CaretPosition(line: lines.length - 1, column: lines.last.length);
   }
 
   /// Keeps [position] inside the document.
   CaretPosition clamp(CaretPosition position) {
     final line = position.line.clamp(0, lines.length - 1);
-    return CaretPosition(
-      line: line,
-      column: position.column.clamp(0, lines[line].length),
-    );
+    final column = position.column.clamp(0, lines[line].length);
+
+    return CaretPosition(line: line, column: column);
   }
 
   /// Replaces the flat range `[start, end)` with [replacement].
   /// The caret lands right after the inserted text.
-  EditorDocument replace(
-    int start,
-    int end,
-    String replacement,
-  ) {
+  EditorDocument replace(int start, int end, String replacement) {
     final from = positionOf(math.min(start, end));
     final to = positionOf(math.max(start, end));
     final inserted = _normalize(replacement);
 
     final before = lines[from.line].substring(0, from.column);
     final after = lines[to.line].substring(to.column);
-    final newLines = [...lines]
-      ..replaceRange(
-        from.line,
-        to.line + 1,
-        '$before$inserted$after'.split('\n'),
-      );
+    final replacedLines = '$before$inserted$after'.split('\n');
+
+    final newLines = [...lines];
+    newLines.replaceRange(from.line, to.line + 1, replacedLines);
 
     final updated = EditorDocument(lines: newLines);
-    final caret = offsetOf(from) + inserted.length;
-    return updated.copyWith(caret: updated.positionOf(caret));
+    final caretOffset = offsetOf(from) + inserted.length;
+
+    return updated.copyWith(caret: updated.positionOf(caretOffset));
   }
 
-  EditorDocument copyWith({CaretPosition? caret}) =>
-      EditorDocument(lines: lines, caret: clamp(caret ?? this.caret));
+  EditorDocument copyWith({CaretPosition? caret}) {
+    final position = caret ?? this.caret;
 
-  static String _normalize(String text) =>
-      text.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
+    return EditorDocument(lines: lines, caret: clamp(position));
+  }
+
+  static String _normalize(String text) {
+    return text.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
+  }
 }

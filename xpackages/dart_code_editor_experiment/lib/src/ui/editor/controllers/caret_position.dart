@@ -13,17 +13,30 @@ class CaretPosition {
   final int line;
   final int column;
 
-  CaretPosition copyWith({int? line, int? column}) =>
-      CaretPosition(line: line ?? this.line, column: column ?? this.column);
+  CaretPosition copyWith({int? line, int? column}) {
+    return CaretPosition(
+      line: line ?? this.line,
+      column: column ?? this.column,
+    );
+  }
 
   /// Two positions are equal when they point at the same spot.
   @override
-  bool operator ==(Object other) =>
-      other is CaretPosition && other.line == line && other.column == column;
+  bool operator ==(Object other) {
+    if (other is CaretPosition) {
+      return other.line == line && other.column == column;
+    }
+
+    return false;
+  }
 
   @override
-  int get hashCode => Object.hash(line, column);
+  int get hashCode {
+    return Object.hash(line, column);
+  }
 
   @override
-  String toString() => 'CaretPosition(line: $line, column: $column)';
+  String toString() {
+    return 'CaretPosition(line: $line, column: $column)';
+  }
 }

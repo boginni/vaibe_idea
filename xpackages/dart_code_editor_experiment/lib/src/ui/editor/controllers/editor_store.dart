@@ -28,7 +28,9 @@ class EditorStore extends ChangeNotifier
 
   Timer? blinkTimer;
 
-  EditorDocument get document => _document;
+  EditorDocument get document {
+    return _document;
+  }
 
   set document(EditorDocument value) {
     _document = value;
@@ -36,7 +38,9 @@ class EditorStore extends ChangeNotifier
   }
 
   @override
-  EditorDocument get value => _document;
+  EditorDocument get value {
+    return _document;
+  }
 
   @override
   void dispose() {
@@ -44,6 +48,7 @@ class EditorStore extends ChangeNotifier
     verticalScroll.dispose();
     horizontalScroll.dispose();
     caretVisible.dispose();
+
     super.dispose();
   }
 }

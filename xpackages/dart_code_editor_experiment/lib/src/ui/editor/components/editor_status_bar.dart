@@ -12,16 +12,16 @@ class EditorStatusBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final CaretPosition(:line, :column) = document.caret;
+    final label =
+        'Ln ${line + 1}, Col ${column + 1}  •  ${document.lineCount} lines';
+
     return ColoredBox(
       color: theme.colorScheme.surfaceContainer,
       child: SafeArea(
         top: false,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-          child: Text(
-            'Ln ${line + 1}, Col ${column + 1}  •  ${document.lineCount} lines',
-            style: theme.textTheme.labelSmall,
-          ),
+          child: Text(label, style: theme.textTheme.labelSmall),
         ),
       ),
     );

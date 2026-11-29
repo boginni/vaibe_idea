@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../components/editor_status_bar.dart';
 import '../components/editor_view.dart';
 import '../controllers/editor_controller.dart';
+import '../controllers/editor_document.dart';
 
 class EditorPage extends StatefulWidget {
   const EditorPage({required this.controller, super.key});
@@ -10,22 +11,36 @@ class EditorPage extends StatefulWidget {
   final EditorController controller;
 
   @override
-  State<EditorPage> createState() => _EditorPageState();
+  State<EditorPage> createState() {
+    return _EditorPageState();
+  }
 }
 
 class _EditorPageState extends State<EditorPage> {
-  EditorController get controller => widget.controller;
+  EditorController get controller {
+    return widget.controller;
+  }
 
   @override
   void initState() {
     super.initState();
+
     controller.attach();
   }
 
   @override
   void dispose() {
     controller.detach();
+
     super.dispose();
+  }
+
+  Widget _buildStatusBar(
+    BuildContext context,
+    EditorDocument document,
+    Widget? child,
+  ) {
+    return EditorStatusBar(document: document);
   }
 
   @override
@@ -35,7 +50,7 @@ class _EditorPageState extends State<EditorPage> {
       body: SafeArea(child: EditorView(controller: controller)),
       bottomNavigationBar: ValueListenableBuilder(
         valueListenable: controller.store,
-        builder: (context, document, _) => EditorStatusBar(document: document),
+        builder: _buildStatusBar,
       ),
     );
   }
