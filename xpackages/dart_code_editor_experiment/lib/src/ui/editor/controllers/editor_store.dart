@@ -4,13 +4,17 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
 import 'editor_document.dart';
+import 'editor_key_bindings.dart';
 import 'editor_metrics.dart';
 
 /// Holds everything the editor UI reads. No logic lives here.
 class EditorStore extends ChangeNotifier
     implements ValueListenable<EditorDocument> {
-  EditorStore({String text = '', this.tabSize = 2})
-    : _document = EditorDocument.fromText(text);
+  EditorStore({
+    String text = '',
+    this.tabSize = 2,
+    this.keyBindings = EditorKeyBindings.defaults,
+  }) : _document = EditorDocument.fromText(text);
 
   final focusNode = FocusNode(debugLabel: 'Editor');
   final verticalScroll = ScrollController();
@@ -25,6 +29,9 @@ class EditorStore extends ChangeNotifier
   EditorDocument _document;
 
   final int tabSize;
+
+  /// Which keys trigger which action. Replace it to remap keys.
+  EditorKeyBindings keyBindings;
 
   Timer? blinkTimer;
 

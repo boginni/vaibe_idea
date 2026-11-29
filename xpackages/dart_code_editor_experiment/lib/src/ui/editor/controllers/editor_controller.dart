@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import 'editor_action.dart';
 import 'editor_document.dart';
 import 'editor_store.dart';
 
@@ -156,22 +157,35 @@ class EditorController {
   // Input from the UI
   // ---------------------------------------------------------------------------
 
-  late final Map<LogicalKeyboardKey, VoidCallback> _keyBindings = {
-    LogicalKeyboardKey.arrowLeft: moveLeft,
-    LogicalKeyboardKey.arrowRight: moveRight,
-    LogicalKeyboardKey.arrowUp: moveUp,
-    LogicalKeyboardKey.arrowDown: moveDown,
-    LogicalKeyboardKey.home: moveLineStart,
-    LogicalKeyboardKey.end: moveLineEnd,
-    LogicalKeyboardKey.backspace: backspace,
-    LogicalKeyboardKey.delete: deleteForward,
-    LogicalKeyboardKey.enter: newline,
-    LogicalKeyboardKey.numpadEnter: newline,
-    LogicalKeyboardKey.tab: insertTab,
-  };
-
   void insertTab() {
     insertText(' ' * store.tabSize);
+  }
+
+  /// Runs [action]. The switch has no default, so adding a new
+  /// [EditorAction] makes the compiler point here until it's handled.
+  void perform(EditorAction action) {
+    switch (action) {
+      case EditorAction.moveLeft:
+        moveLeft();
+      case EditorAction.moveRight:
+        moveRight();
+      case EditorAction.moveUp:
+        moveUp();
+      case EditorAction.moveDown:
+        moveDown();
+      case EditorAction.moveLineStart:
+        moveLineStart();
+      case EditorAction.moveLineEnd:
+        moveLineEnd();
+      case EditorAction.backspace:
+        backspace();
+      case EditorAction.deleteForward:
+        deleteForward();
+      case EditorAction.newline:
+        newline();
+      case EditorAction.insertTab:
+        insertTab();
+    }
   }
 
   KeyEventResult onKeyEvent(FocusNode node, KeyEvent event) {
@@ -180,11 +194,11 @@ class EditorController {
       return KeyEventResult.ignored;
     }
 
-    // 1. A special key: run its command.
-    final action = _keyBindings[event.logicalKey];
+    // 1. A bound key: run its action.
+    final action = store.keyBindings.actionFor(event);
 
     if (action != null) {
-      action();
+      perform(action);
       return KeyEventResult.handled;
     }
 
