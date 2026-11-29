@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 
 /// Shown when the editor couldn't be loaded.
-class EditorSessionFailureComponent extends StatelessWidget {
-  const EditorSessionFailureComponent({required this.onRetry, super.key});
+class EditorFailureComponent extends StatelessWidget {
+  const EditorFailureComponent({required this.onRetry, super.key});
 
   final VoidCallback onRetry;
 

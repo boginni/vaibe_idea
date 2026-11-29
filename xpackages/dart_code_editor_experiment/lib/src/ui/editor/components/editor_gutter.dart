@@ -1,18 +1,21 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import '../controllers/editor_document.dart';
 import '../controllers/editor_metrics.dart';
 import '../controllers/editor_store.dart';
 
 /// The line numbers on the left.
 class EditorGutter extends StatelessWidget {
-  const EditorGutter({required this.store, super.key});
+  const EditorGutter({required this.store, required this.document, super.key});
 
   final EditorStore store;
+  final ValueListenable<EditorDocument> document;
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    final width = store.metrics.gutterWidth(store.document.lineCount);
+    final width = store.metrics.gutterWidth(document.value.lineCount);
 
     return ColoredBox(
       color: colors.surfaceContainerHighest,
@@ -20,6 +23,7 @@ class EditorGutter extends StatelessWidget {
         size: Size.fromWidth(width),
         painter: _GutterPainter(
           store: store,
+          document: document,
           color: colors.onSurfaceVariant.withValues(alpha: 0.6),
           activeColor: colors.onSurface,
         ),
@@ -31,11 +35,13 @@ class EditorGutter extends StatelessWidget {
 class _GutterPainter extends CustomPainter {
   _GutterPainter({
     required this.store,
+    required this.document,
     required this.color,
     required this.activeColor,
-  }) : super(repaint: Listenable.merge([store, store.verticalScroll]));
+  }) : super(repaint: Listenable.merge([document, store.verticalScroll]));
 
   final EditorStore store;
+  final ValueListenable<EditorDocument> document;
   final Color color;
   final Color activeColor;
 
@@ -44,7 +50,7 @@ class _GutterPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final document = store.document;
+    final document = this.document.value;
     final metrics = store.metrics;
     final (first, last) = metrics.visibleLines(
       store.verticalScroll,
@@ -72,6 +78,8 @@ class _GutterPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_GutterPainter old) {
-    return old.color != color || old.activeColor != activeColor;
+    return old.document != document ||
+        old.color != color ||
+        old.activeColor != activeColor;
   }
 }

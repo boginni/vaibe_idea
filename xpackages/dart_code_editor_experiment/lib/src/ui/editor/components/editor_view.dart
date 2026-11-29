@@ -1,20 +1,24 @@
 import 'package:flutter/material.dart';
 
 import '../controllers/editor_controller.dart';
+import '../controllers/editor_store.dart';
 import 'editor_scroll_area.dart';
 
 /// The editor's entry widget: receives keyboard focus and key events, and
 /// rebuilds the scroll area whenever the document changes (its size depends
 /// on the text).
 ///
-/// The view stays mounted when the controller is replaced (e.g. after a reload):
-/// its scroll views are tied to the store's scroll controllers, which can only
-/// be attached to one scroll view at a time. So instead of rebuilding the
-/// view, it just swaps which controller is attached.
+/// It only exists once the editor is loaded, so it holds the success [state]
+/// and hands it to the controller with every key press.
 class EditorView extends StatefulWidget {
-  const EditorView({required this.controller, super.key});
+  const EditorView({
+    required this.controller,
+    required this.state,
+    super.key,
+  });
 
   final EditorController controller;
+  final EditorStoreSuccessState state;
 
   @override
   State<EditorView> createState() {
@@ -32,21 +36,6 @@ class _EditorViewState extends State<EditorView> {
     controller.attach();
   }
 
-  /// A reload brings a new controller: move the attachment over.
-  @override
-  void didUpdateWidget(EditorView oldWidget) {
-    super.didUpdateWidget(oldWidget);
-
-    final oldController = oldWidget.controller;
-
-    if (oldController == controller) {
-      return;
-    }
-
-    oldController.detach();
-    controller.attach();
-  }
-
   @override
   void dispose() {
     controller.detach();
@@ -54,17 +43,22 @@ class _EditorViewState extends State<EditorView> {
     super.dispose();
   }
 
+  KeyEventResult _onKeyEvent(FocusNode node, KeyEvent event) {
+    return controller.onKeyEvent(widget.state, event);
+  }
+
   @override
   Widget build(BuildContext context) {
     return Focus(
       focusNode: controller.store.focusNode,
       autofocus: true,
-      onKeyEvent: controller.onKeyEvent,
+      onKeyEvent: _onKeyEvent,
       child: LayoutBuilder(
         builder: (context, viewport) => ListenableBuilder(
-          listenable: controller.store,
+          listenable: widget.state.document,
           builder: (context, child) => EditorScrollArea(
             controller: controller,
+            state: widget.state,
             viewportHeight: viewport.maxHeight,
           ),
         ),

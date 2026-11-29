@@ -25,14 +25,15 @@ Readability first. Follow these in every Dart file:
 
    ```dart
    builder: (context, value, child) => switch (value) {
-     EditorSessionStoreSuccessState(:final controller) => EditorView(
+     final EditorStoreSuccessState state => EditorView(
        controller: controller,
+       state: state,
      ),
-     EditorSessionStoreFailureState() => EditorSessionFailureComponent(
-       onRetry: sessionController.load,
+     EditorStoreFailureState() => EditorFailureComponent(
+       onRetry: controller.load,
      ),
-     EditorSessionStoreInitialState() ||
-     EditorSessionStoreLoadingState() => const Center(
+     EditorStoreInitialState() ||
+     EditorStoreLoadingState() => const Center(
        child: CircularProgressIndicator(),
      ),
    },
@@ -52,5 +53,10 @@ Features follow page / store / controller / components:
 
 - `pages/` — the screen; only wires lifecycle (`attach` / `detach`).
 - `controllers/*_store.dart` — state only (`ChangeNotifier` + `ValueListenable`).
-- `controllers/*_controller.dart` — all logic.
+- `controllers/*_controller.dart` — all logic. A controller's only fields are
+  its store and its repositories — nothing else (no settings, no loaded data,
+  no timers). Methods that need loaded data take the `Success` state as a
+  parameter, passed in by the widgets that only exist in that state — so it
+  can't be called before loading, by construction. Never look the state up
+  and throw/return when it isn't `Success`.
 - `components/` — small, mostly stateless widgets.

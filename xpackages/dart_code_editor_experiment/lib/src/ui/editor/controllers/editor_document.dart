@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import '../../../domain/dto/entities/editor_document_entity.dart';
 import 'caret_position.dart';
 
 export 'caret_position.dart';
@@ -15,10 +16,17 @@ class EditorDocument {
     required this.caret,
   });
 
-  factory EditorDocument.fromText(String text) {
-    final lines = _normalize(text).split('\n');
+  /// A saved document, with the caret where it was left (kept inside the
+  /// text in case the saved position no longer fits).
+  factory EditorDocument.fromEntity(EditorDocumentEntity entity) {
+    final lines = _normalize(entity.text).split('\n');
+    final document = EditorDocument(lines: lines, caret: CaretPosition.zero);
+    final caret = CaretPosition(
+      line: entity.caretLine,
+      column: entity.caretColumn,
+    );
 
-    return EditorDocument(lines: lines, caret: CaretPosition.zero);
+    return document.copyWith(caret: caret);
   }
 
   final List<String> lines;

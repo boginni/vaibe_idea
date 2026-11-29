@@ -43,6 +43,7 @@ class ShellRoute extends AppRoute {
     return ShellPage(
       controller: ShellController(
         AppDependencies.get(),
+        AppDependencies.get(),
         store: store,
         appController: AppDependencies.get(),
         homeController: HomeController(

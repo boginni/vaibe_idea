@@ -3,9 +3,9 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../../app/controllers/app_controller.dart';
+import '../../../domain/repositories/editor_document_repository.dart';
 import '../../../domain/repositories/editor_settings_repository.dart';
-import '../../editor/controllers/editor_session_controller.dart';
-import '../../editor/controllers/editor_session_store.dart';
+import '../../editor/controllers/editor_controller.dart';
 import '../../editor/controllers/editor_store.dart';
 import '../../home/controllers/home_controller.dart';
 import 'shell_store.dart';
@@ -15,9 +15,11 @@ class ShellController {
   final AppController appController;
   final HomeController homeController;
   final EditorSettingsRepository editorSettingsRepository;
+  final EditorDocumentRepository editorDocumentRepository;
 
   const ShellController(
-    this.editorSettingsRepository, {
+    this.editorSettingsRepository,
+    this.editorDocumentRepository, {
     required this.store,
     required this.appController,
     required this.homeController,
@@ -39,18 +41,19 @@ class ShellController {
   // Tabs
   // ---------------------------------------------------------------------------
 
-  /// A tab with its own document and its own (not yet loaded) session.
-  EditorSessionController createTab({required String text}) {
-    return EditorSessionController(
+  /// A tab with its own store. Its settings and document load when it's
+  /// first opened.
+  EditorController createTab() {
+    return EditorController(
       editorSettingsRepository,
-      editorStore: EditorStore(text: text),
-      store: EditorSessionStore(),
+      editorDocumentRepository,
+      store: EditorStore(),
     );
   }
 
   /// Opens a new empty tab and switches to it.
   void addTab() {
-    final tabs = [...store.tabs, createTab(text: '')];
+    final tabs = [...store.tabs, createTab()];
 
     store.tabs = tabs;
     store.selectedIndex = tabs.length - 1;
@@ -80,9 +83,9 @@ class ShellController {
     store.selectedIndex = math.max(0, selected);
 
     // Its editor is still on screen until the next frame rebuilds the shell,
-    // so only dispose its stores after that.
+    // so only dispose its store after that.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      removed.dispose();
+      removed.store.dispose();
     });
   }
 }

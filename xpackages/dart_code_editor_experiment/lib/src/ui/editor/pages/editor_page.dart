@@ -1,16 +1,16 @@
 import 'package:flutter/material.dart';
 
-import '../components/editor_session_failure_component.dart';
+import '../components/editor_failure_component.dart';
 import '../components/editor_status_bar.dart';
 import '../components/editor_view.dart';
-import '../controllers/editor_session_controller.dart';
-import '../controllers/editor_session_store.dart';
+import '../controllers/editor_controller.dart';
+import '../controllers/editor_store.dart';
 
-/// Loads the editor session first; the editor only appears once it's ready.
+/// Loads the editor first; it only appears once everything it needs exists.
 class EditorPage extends StatefulWidget {
-  const EditorPage({required this.sessionController, super.key});
+  const EditorPage({required this.controller, super.key});
 
-  final EditorSessionController sessionController;
+  final EditorController controller;
 
   @override
   State<EditorPage> createState() {
@@ -19,18 +19,18 @@ class EditorPage extends StatefulWidget {
 }
 
 class _EditorPageState extends State<EditorPage> {
-  EditorSessionController get sessionController => widget.sessionController;
+  EditorController get controller => widget.controller;
 
   @override
   void initState() {
     super.initState();
 
-    WidgetsBinding.instance.addPostFrameCallback(_loadSession);
+    WidgetsBinding.instance.addPostFrameCallback(_load);
   }
 
   /// Loads only the first time; reopening an already loaded editor just shows it.
-  void _loadSession(Duration _) {
-    sessionController.init();
+  void _load(Duration _) {
+    controller.init();
   }
 
   @override
@@ -39,26 +39,30 @@ class _EditorPageState extends State<EditorPage> {
       appBar: AppBar(title: const Text('Dart Code Editor')),
       body: SafeArea(
         child: ValueListenableBuilder(
-          valueListenable: sessionController.store,
+          valueListenable: controller.store,
           builder: (context, value, child) => switch (value) {
-            EditorSessionStoreSuccessState(:final controller) => EditorView(
+            final EditorStoreSuccessState state => EditorView(
               controller: controller,
+              state: state,
             ),
-            EditorSessionStoreFailureState() => EditorSessionFailureComponent(
-              onRetry: sessionController.load,
+            EditorStoreFailureState() => EditorFailureComponent(
+              onRetry: controller.load,
             ),
-            EditorSessionStoreInitialState() ||
-            EditorSessionStoreLoadingState() => const Center(
-              child: CircularProgressIndicator(),
-            ),
+            EditorStoreInitialState() || EditorStoreLoadingState() =>
+              const Center(child: CircularProgressIndicator()),
           },
         ),
       ),
       bottomNavigationBar: ValueListenableBuilder(
-        valueListenable: sessionController.editorStore,
-        builder: (context, document, child) => EditorStatusBar(
-          document: document,
-        ),
+        valueListenable: controller.store,
+        builder: (context, value, child) => switch (value) {
+          EditorStoreSuccessState(:final document) => EditorStatusBar(
+            document: document,
+          ),
+          EditorStoreFailureState() ||
+          EditorStoreInitialState() ||
+          EditorStoreLoadingState() => const SizedBox.shrink(),
+        },
       ),
     );
   }

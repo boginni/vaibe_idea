@@ -1,7 +1,9 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import '../controllers/editor_document.dart';
 import '../controllers/editor_metrics.dart';
 import '../controllers/editor_store.dart';
 
@@ -9,12 +11,14 @@ import '../controllers/editor_store.dart';
 class EditorTextArea extends StatelessWidget {
   const EditorTextArea({
     required this.store,
+    required this.document,
     required this.minSize,
     required this.onTapDown,
     super.key,
   });
 
   final EditorStore store;
+  final ValueListenable<EditorDocument> document;
 
   /// The area always fills at least the viewport, so taps below the last
   /// line still land on it.
@@ -29,7 +33,7 @@ class EditorTextArea extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    final content = store.metrics.contentSize(store.document);
+    final content = store.metrics.contentSize(document.value);
     final size = Size(
       math.max(content.width, minSize.width),
       math.max(content.height, minSize.height),
@@ -43,6 +47,7 @@ class EditorTextArea extends StatelessWidget {
         child: CustomPaint(
           painter: _TextPainter(
             store: store,
+            document: document,
             textColor: colors.onSurface,
             currentLineColor: colors.primary.withValues(alpha: 0.06),
           ),
@@ -50,7 +55,11 @@ class EditorTextArea extends StatelessWidget {
           child: RepaintBoundary(
             child: CustomPaint(
               size: size,
-              painter: _CaretPainter(store: store, color: colors.primary),
+              painter: _CaretPainter(
+                store: store,
+                document: document,
+                color: colors.primary,
+              ),
             ),
           ),
         ),
@@ -62,17 +71,19 @@ class EditorTextArea extends StatelessWidget {
 class _TextPainter extends CustomPainter {
   _TextPainter({
     required this.store,
+    required this.document,
     required this.textColor,
     required this.currentLineColor,
-  }) : super(repaint: Listenable.merge([store, store.verticalScroll]));
+  }) : super(repaint: Listenable.merge([document, store.verticalScroll]));
 
   final EditorStore store;
+  final ValueListenable<EditorDocument> document;
   final Color textColor;
   final Color currentLineColor;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final document = store.document;
+    final document = this.document.value;
     final metrics = store.metrics;
 
     _paintCurrentLine(canvas, size, metrics.lineTop(document.caret.line));
@@ -106,16 +117,21 @@ class _TextPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_TextPainter old) {
-    return old.textColor != textColor ||
+    return old.document != document ||
+        old.textColor != textColor ||
         old.currentLineColor != currentLineColor;
   }
 }
 
 class _CaretPainter extends CustomPainter {
-  _CaretPainter({required this.store, required this.color})
-    : super(repaint: Listenable.merge([store, store.caretVisible]));
+  _CaretPainter({
+    required this.store,
+    required this.document,
+    required this.color,
+  }) : super(repaint: Listenable.merge([document, store.caretVisible]));
 
   final EditorStore store;
+  final ValueListenable<EditorDocument> document;
   final Color color;
 
   @override
@@ -126,7 +142,7 @@ class _CaretPainter extends CustomPainter {
       return;
     }
 
-    final rect = store.metrics.caretRect(store.document.caret);
+    final rect = store.metrics.caretRect(document.value.caret);
     final paint = Paint()..color = color;
 
     canvas.drawRect(rect, paint);
@@ -134,6 +150,6 @@ class _CaretPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_CaretPainter old) {
-    return old.color != color;
+    return old.document != document || old.color != color;
   }
 }

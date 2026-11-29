@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../editor/controllers/editor_session_controller.dart';
+import '../editor/controllers/editor_controller.dart';
 import '../editor/pages/editor_page.dart';
 import 'components/shell_no_tabs_component.dart';
 import 'components/shell_tabs_column.dart';
@@ -60,10 +60,9 @@ class _ShellPageState extends State<ShellPage> {
             const VerticalDivider(width: 1),
             Expanded(
               child: switch (store.selectedTab) {
-                final EditorSessionController tab => EditorPage(
-                  // A new key per tab: switching tabs builds a fresh editor.
+                final EditorController tab => EditorPage(
                   key: ObjectKey(tab),
-                  sessionController: tab,
+                  controller: tab,
                 ),
                 null => ShellNoTabsComponent(onAdd: controller.addTab),
               },

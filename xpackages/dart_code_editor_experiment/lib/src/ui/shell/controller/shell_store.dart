@@ -1,6 +1,6 @@
 import 'package:flutter/foundation.dart';
 
-import '../../editor/controllers/editor_session_controller.dart';
+import '../../editor/controllers/editor_controller.dart';
 
 class ShellStore extends ChangeNotifier implements ValueListenable<ShellState> {
   ShellState _state = const ShellLoadingState();
@@ -12,8 +12,8 @@ class ShellStore extends ChangeNotifier implements ValueListenable<ShellState> {
     notifyListeners();
   }
 
-  /// One entry per tab. Each owns that tab's editor store and session store.
-  List<EditorSessionController> _tabs = [];
+  /// One entry per tab, each with its own EditorStore.
+  List<EditorController> _tabs = [];
 
   @override
   ShellState get value => _state;
@@ -27,14 +27,14 @@ class ShellStore extends ChangeNotifier implements ValueListenable<ShellState> {
     notifyListeners();
   }
 
-  List<EditorSessionController> get tabs => _tabs;
+  List<EditorController> get tabs => _tabs;
 
   /// The tab being shown, or `null` when there are no tabs.
-  EditorSessionController? get selectedTab {
+  EditorController? get selectedTab {
     return _tabs.elementAtOrNull(_selectedIndex);
   }
 
-  set tabs(List<EditorSessionController> value) {
+  set tabs(List<EditorController> value) {
     _tabs = value;
     notifyListeners();
   }
