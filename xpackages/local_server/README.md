@@ -38,7 +38,7 @@ Errors are `{"error": "..."}` with 400 (bad input) or 500.
 | --- | --- | --- |
 | `app-identity` | `GET /project`, `POST /validate-id`, `POST /package-id`, `POST /icon` | [app_identity_manager](../app_identity_manager) |
 | `dart-code` | `GET /recipe`, `/index`, `/outline?path=`, `/references?name=`, `/architecture`, `/entity?name=`, `/dependencies?name=`, `/resolved/status`, `POST /resolved/warm`, `/operation`, `/scaffold/preview`, `/scaffold/apply`, `/repository/new`, `GET`/`POST /watch` | [dart_code_explorer](../dart_code_explorer) |
-| `app-runner` | `GET /status`, `/profiles`, `/profile?name=`, `/keys`, `/devices`, `/sessions`, `/session?id=&since=`, `POST /profile/create`, `/profile/save`, `/profile/delete`, `/profile/activate`, `/profile/apply-root`, `/run`, `/build`, `/reload`, `/stop`, `/sessions/clear` | [app_runner](../app_runner) |
+| `app-runner` | `GET /status`, `/profiles`, `/profile?name=`, `/keys`, `/devices`, `/sessions`, `/session?id=&since=`, `/profile/file?name=&path=`, `POST /profile/create`, `/profile/save`, `/profile/delete`, `/profile/activate`, `/profile/file/put`, `/profile/file/remove`, `/files/apply`, `/launch`, `/reload`, `/stop`, `/sessions/clear` | [app_runner](../app_runner) |
 | `app-setup` | `GET /project`, `/types?q=`, `POST /feature/preview`, `/feature/create`, `/app/preview`, `/app/create` | [app_setup](../app_setup) |
 | `assets` | `GET /packages`, `/package?name=`, `POST /generate`, `/setup`, `/create-package`, `/upload`, `/folder`, `/rename`, `/delete` | [asset_manager](../asset_manager) |
 | `dart-editor` | `GET /status`, `POST /warm`, `/open`, `/close`, `/save`, `/tokens`, `/diagnostics`, `/completion`, `/completion/resolve`, `/hover`, `/definition`, `/format`, `/stop` | [dart_code_editor](../dart_code_editor) |
@@ -49,12 +49,15 @@ edits are analysed. Files outside the project (SDK, pub cache) open read-only,
 and only after a definition led to them. `LSP_DEBUG=1` prints what the
 language server sends.
 
-`app-runner` keeps env profiles as `.env` files in `<project>/.envs/` (which
-gets its own `.gitignore` with `*`: profiles hold credentials) plus
-`.envs/profiles.json` for categories, descriptions and the active profile.
-Runs are `flutter run --machine` processes (hot reload/restart go through its
-stdin), builds are `flutter build`; both get
-`--dart-define-from-file=<profile>`. It uses the project's puro env
+`app-runner` keeps profiles in `<project>/.envs/` (which gets its own
+`.gitignore` with `*`: profiles hold credentials): `.envs/<name>/profile.json`
+(category, description, run configurations) and `.envs/<name>/files/` (files
+at their project paths: `.env`, `firebase_options.dart`, ...). `POST /launch`
+writes the profile's files into the project (originals kept in
+`.envs/.originals/`, restored when a profile without them is used) and starts
+the given run configuration: `flutter run --machine` (hot reload/restart go
+through its stdin) or `flutter build`, with `--dart-define-from-file` for the
+files the configuration lists. It uses the project's puro env
 (`.puro.json`) when there is one, else `FLUTTER_ROOT` or `flutter` on PATH;
 `FLUTTER=/path/to/flutter` overrides. Runs and builds stop when the server
 does (Ctrl+C / SIGTERM).

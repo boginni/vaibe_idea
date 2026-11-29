@@ -30,7 +30,7 @@ class _HomePageState extends State<HomePage> {
         return CallbackShortcuts(
           bindings: {
             const SingleActivator(LogicalKeyboardKey.keyS, control: true): state.save,
-            const SingleActivator(LogicalKeyboardKey.f5): state.run,
+            const SingleActivator(LogicalKeyboardKey.f5): state.start,
             const SingleActivator(LogicalKeyboardKey.f5, shift: true): () {
               if (live != null) state.stop(live);
             },
@@ -49,10 +49,8 @@ class _HomePageState extends State<HomePage> {
                 children: [
                   _Toolbar(state: state),
                   const Divider(height: 1),
-                  if (state.error case final error?)
-                    _Banner(text: error, error: true, onClose: state.clearError),
-                  if (state.notice case final notice?)
-                    _Banner(text: notice, onClose: () => state.say(null)),
+                  if (state.error case final error?) _Banner(text: error, error: true, onClose: state.clearError),
+                  if (state.notice case final notice?) _Banner(text: notice, onClose: () => state.say(null)),
                   Expanded(
                     child: !state.connected
                         ? Center(
@@ -80,7 +78,10 @@ class _HomePageState extends State<HomePage> {
                                             child: const SizedBox(height: 6, child: Center(child: Divider(height: 1))),
                                           ),
                                         ),
-                                        SizedBox(height: console, child: ConsolePanel(state: state)),
+                                        SizedBox(
+                                          height: console,
+                                          child: ConsolePanel(state: state),
+                                        ),
                                       ],
                                     );
                                   },
@@ -124,7 +125,8 @@ class _Banner extends StatelessWidget {
   }
 }
 
-/// Run and build controls. Both use the selected env profile.
+/// Run controls: the selected profile's run configuration, the device, and
+/// hot reload / restart / stop of the live run.
 class _Toolbar extends StatelessWidget {
   const _Toolbar({required this.state});
 
@@ -135,6 +137,7 @@ class _Toolbar extends StatelessWidget {
     final theme = Theme.of(context);
     final status = state.status;
     final live = state.liveRun;
+    final config = state.runConfig;
     final project = state.projectRoot?.split(RegExp(r'[/\\]')).where((s) => s.isNotEmpty).lastOrNull;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -152,23 +155,42 @@ class _Toolbar extends StatelessWidget {
             ),
           const SizedBox(width: 12),
           Tooltip(
-            message: 'Runs and builds use this env profile (--dart-define-from-file)',
+            message: 'Runs and builds apply this profile\'s files first',
             child: Chip(
               avatar: const Icon(Icons.tune, size: 16),
-              label: Text(state.selected == null ? 'no env' : 'env: ${state.selected}${state.dirty ? ' •' : ''}'),
+              label: Text(state.selected == null ? 'no profile' : '${state.selected}${state.dirty ? ' •' : ''}'),
               visualDensity: VisualDensity.compact,
             ),
           ),
-          _DeviceMenu(state: state),
-          _Choice(
-            value: state.runMode,
-            options: status?.modes ?? const ['debug', 'profile', 'release'],
-            onChanged: (m) => state.setRunOptions(runMode: m),
+          DropdownButton<String>(
+            value: config?.id,
+            hint: const Text('No run configuration'),
+            isDense: true,
+            underline: const SizedBox(),
+            items: [
+              for (final c in state.runConfigs)
+                DropdownMenuItem(
+                  value: c.id,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(c.isRun ? Icons.play_arrow_outlined : Icons.build_outlined, size: 16),
+                      const SizedBox(width: 6),
+                      Text(c.name.isEmpty ? '(unnamed)' : c.name),
+                    ],
+                  ),
+                ),
+            ],
+            onChanged: (id) => id == null ? null : state.pickRunConfig(id),
           ),
-          FilledButton.icon(
-            onPressed: state.connected && state.device != null ? state.run : null,
-            icon: const Icon(Icons.play_arrow),
-            label: const Text('Run'),
+          if (config == null || (config.isRun && config.device.isEmpty)) _DeviceMenu(state: state),
+          Tooltip(
+            message: config == null ? '' : '${config.command(device: state.device)}  (F5)',
+            child: FilledButton.icon(
+              onPressed: state.connected && config != null ? () => state.start() : null,
+              icon: Icon(config?.isRun == false ? Icons.build_outlined : Icons.play_arrow),
+              label: Text(config?.isRun == false ? 'Build' : 'Run'),
+            ),
           ),
           IconButton.filledTonal(
             tooltip: 'Hot reload (Ctrl+\\)',
@@ -187,51 +209,10 @@ class _Toolbar extends StatelessWidget {
             onPressed: live != null && live.state != 'stopping' ? () => state.stop(live) : null,
             icon: const Icon(Icons.stop),
           ),
-          const SizedBox(height: 32, child: VerticalDivider()),
-          _Choice(
-            value: state.buildPlatform,
-            options: status?.buildPlatforms ?? const ['apk'],
-            onChanged: (p) => state.setRunOptions(buildPlatform: p),
-          ),
-          _Choice(
-            value: state.buildMode,
-            options: status?.modes ?? const ['release'],
-            onChanged: (m) => state.setRunOptions(buildMode: m),
-          ),
-          OutlinedButton.icon(
-            onPressed: state.connected ? state.build : null,
-            icon: const Icon(Icons.build_outlined, size: 18),
-            label: const Text('Build'),
-          ),
-          SizedBox(
-            width: 170,
-            child: TextField(
-              decoration: const InputDecoration(hintText: 'lib/main.dart', labelText: 'Entry point'),
-              style: const TextStyle(fontSize: 13),
-              onChanged: (t) => state.setRunOptions(target: t),
-            ),
-          ),
         ],
       ),
     );
   }
-}
-
-class _Choice extends StatelessWidget {
-  const _Choice({required this.value, required this.options, required this.onChanged});
-
-  final String value;
-  final List<String> options;
-  final ValueChanged<String> onChanged;
-
-  @override
-  Widget build(BuildContext context) => DropdownButton<String>(
-    value: options.contains(value) ? value : null,
-    isDense: true,
-    underline: const SizedBox(),
-    items: [for (final o in options) DropdownMenuItem(value: o, child: Text(o))],
-    onChanged: (v) => v == null ? null : onChanged(v),
-  );
 }
 
 class _DeviceMenu extends StatelessWidget {
@@ -270,7 +251,7 @@ class _DeviceMenu extends StatelessWidget {
                 ),
               ),
           ],
-          onChanged: (id) => state.setRunOptions(device: id),
+          onChanged: state.pickDevice,
         ),
         IconButton(
           tooltip: 'Refresh devices',

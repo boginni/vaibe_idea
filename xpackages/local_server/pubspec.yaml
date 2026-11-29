@@ -4,7 +4,7 @@ publish_to: 'none'
 version: 0.1.0
 
 environment:
-  sdk: ^3.13.4
+  sdk: ^3.13.0
 
 dependencies:
   analyzer: ^14.6.0

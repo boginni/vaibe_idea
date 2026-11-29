@@ -1,22 +1,20 @@
-import 'dart:io';
-
 import 'package:local_server/local_server.dart';
 import 'package:shelf/shelf.dart';
 import 'package:shelf_router/shelf_router.dart';
 
-import 'env_profiles.dart';
+import 'env_keys.dart';
+import 'profile_store.dart';
 import 'sessions.dart';
 
-/// Run, hot reload and build the project's app with env profiles
-/// (`--dart-define-from-file`). Used by xpackages/app_runner.
+/// Run, hot reload and build the project's app with profiles. Used by
+/// xpackages/app_runner.
 ///
-/// Profiles are `.env` files in `<project>/.envs/`, see [EnvStore]. Runs and
-/// builds are [RunSession]s whose output clients poll with
+/// A profile is a set of project files (`.env`, `firebase_options.dart`,
+/// `google-services.json`, ...) plus run configurations, see [ProfileStore].
+/// `POST /launch` applies the profile's files to the project and starts one
+/// of its [RunConfig]s as a [RunSession], whose output clients poll with
 /// `GET /session?id=&since=`.
 class AppRunnerModule implements ServerModule {
-  static const modes = ['debug', 'profile', 'release'];
-  static const buildPlatforms = ['apk', 'appbundle', 'ios', 'ipa', 'linux', 'macos', 'windows', 'web'];
-
   /// Stops every run and build; call when the server exits so apps don't
   /// outlive it.
   static void shutdown() => RunSession.killAll();
@@ -25,61 +23,53 @@ class AppRunnerModule implements ServerModule {
   String get name => 'app-runner';
 
   @override
-  String get description => 'Run, hot reload and build the app with env profiles.';
+  String get description => 'Run, hot reload and build the app with profiles (files + run configurations).';
 
   @override
   void register(Router router, ServerContext context) {
-    EnvStore store(Request req, [Map<String, Object?>? body]) => EnvStore(context.projectOf(req, body));
+    ProfileStore store(Request req, [Map<String, Object?>? body]) => ProfileStore(context.projectOf(req, body));
 
-    String mode(Object? m) {
-      final value = m as String? ?? 'debug';
-      if (!modes.contains(value)) throw BadRequest('Mode must be one of ${modes.join(', ')}.');
-      return value;
-    }
-
-    /// Project-relative entry point (default lib/main.dart).
-    String target(Project project, Object? t) {
-      final rel = (t as String?)?.trim();
-      if (rel == null || rel.isEmpty) return 'lib/main.dart';
-      if (!project.file(rel).existsSync()) throw BadRequest('Target not found: $rel');
-      return rel;
-    }
-
-    List<String> extraArgs(Object? a) => [
-      for (final x in a as List? ?? const [])
-        if ('$x'.trim().isNotEmpty) '$x'.trim(),
-    ];
+    /// Per session: the config it started with and the profile files'
+    /// fingerprint then (a changed file means the app needs a new launch).
+    final started = <RunSession, ({Map<String, Object?> config, String fingerprint})>{};
 
     Map<String, Object?> sessionJson(RunSession s) {
+      final info = started[s];
       bool? changed;
-      if (s.envFile case final path?) {
-        final file = File(path);
-        changed = !file.existsSync() || file.readAsStringSync() != s.envText;
+      if (info != null && s.profile != null) {
+        try {
+          changed = ProfileStore(Project.open(s.projectRoot)).files.fingerprint(s.profile) != info.fingerprint;
+        } on BadRequest {
+          // Project or profile gone.
+        }
       }
-      return s.toJson(envChanged: changed);
+      return {...s.toJson(envChanged: changed), 'config': info?.config};
     }
 
     router.get('/status', (Request req) {
       final project = context.projectOf(req);
       return jsonResponse({
         'flutter': flutterFor(project.root),
-        'modes': modes,
-        'buildPlatforms': buildPlatforms,
-        'categories': EnvStore.categories,
+        'kinds': RunConfig.kinds,
+        'modes': RunConfig.modes,
+        'buildPlatforms': RunConfig.buildPlatforms,
+        'categories': ProfileStore.categories,
         'sessions': [for (final s in RunSession.of(project.root)) sessionJson(s)],
       });
     });
 
-    // --- env profiles -------------------------------------------------------
+    // --- profiles -----------------------------------------------------------
 
     router.get('/profiles', (Request req) {
       final s = store(req);
       return jsonResponse({
-        'dir': EnvStore.dirName,
+        'dir': ProfileStore.dirName,
         'active': s.active,
+        'applied': s.files.status()['profile'],
         'profiles': s.list(),
-        'rootEnv': s.project.exists(EnvStore.rootEnv),
-        'example': s.project.exists('.env.example'),
+        'projectEnv': s.project.exists('.env'),
+        // Configs used when no profile is selected: the project as it is.
+        'defaultConfigs': [for (final c in RunConfig.defaults()) c.toJson()],
       });
     });
 
@@ -87,25 +77,30 @@ class AppRunnerModule implements ServerModule {
 
     router.post('/profile/create', (Request req) async {
       final body = await readJsonBody(req);
-      return jsonResponse(store(req, body).create(
-        body['name'] as String? ?? '',
-        from: body['from'] as String?,
-        category: body['category'] as String?,
-        description: body['description'] as String?,
-      ));
+      return jsonResponse(
+        store(req, body).create(
+          body['name'] as String? ?? '',
+          from: body['from'] as String?,
+          category: body['category'] as String?,
+          description: body['description'] as String?,
+          importEnv: body['importEnv'] == true,
+        ),
+      );
     });
 
+    /// Metadata and/or `configs` (the full list); `newName` renames.
     router.post('/profile/save', (Request req) async {
       final body = await readJsonBody(req);
-      final vars = body['vars'] as List?;
-      return jsonResponse(store(req, body).save(
-        body['name'] as String? ?? '',
-        text: body['text'] as String?,
-        vars: vars == null ? null : [for (final v in vars) EnvVar.fromJson((v as Map).cast())],
-        category: body['category'] as String?,
-        description: body['description'] as String?,
-        newName: body['newName'] as String?,
-      ));
+      final configs = body['configs'] as List?;
+      return jsonResponse(
+        store(req, body).save(
+          body['name'] as String? ?? '',
+          category: body['category'] as String?,
+          description: body['description'] as String?,
+          configs: configs == null ? null : [for (final c in configs) RunConfig.fromJson((c as Map).cast())],
+          newName: body['newName'] as String?,
+        ),
+      );
     });
 
     router.post('/profile/delete', (Request req) async {
@@ -116,17 +111,53 @@ class AppRunnerModule implements ServerModule {
 
     router.post('/profile/activate', (Request req) async {
       final body = await readJsonBody(req);
-      final s = store(req, body);
-      final name = body['name'] as String?;
-      s.envFileFor(name); // exists?
-      s.active = name;
+      final s = store(req, body)..active = body['name'] as String?;
       return jsonResponse({'active': s.active});
     });
 
-    router.post('/profile/apply-root', (Request req) async {
+    // --- profile files ------------------------------------------------------
+
+    router.get('/profile/file', (Request req) {
+      final q = req.url.queryParameters;
+      final s = store(req);
+      final name = q['name'] ?? '';
+      s.requireProfile(name);
+      return jsonResponse(s.files.read(name, q['path'] ?? ''));
+    });
+
+    /// Adds or replaces a file: `text`, `fromProject: true` or `fromPath`.
+    router.post('/profile/file/put', (Request req) async {
       final body = await readJsonBody(req);
-      final backup = store(req, body).applyToRoot(body['name'] as String? ?? '');
-      return jsonResponse({'backup': backup});
+      final s = store(req, body);
+      final name = body['name'] as String? ?? '';
+      s.requireProfile(name);
+      s.files.put(
+        name,
+        body['path'] as String? ?? '',
+        text: body['text'] as String?,
+        fromProject: body['fromProject'] == true,
+        fromPath: body['fromPath'] as String?,
+      );
+      return jsonResponse(s.read(name));
+    });
+
+    router.post('/profile/file/remove', (Request req) async {
+      final body = await readJsonBody(req);
+      final s = store(req, body);
+      final name = body['name'] as String? ?? '';
+      s.requireProfile(name);
+      s.files.remove(name, body['path'] as String? ?? '');
+      return jsonResponse(s.read(name));
+    });
+
+    /// Applies a profile's files now (`name`), or restores the project's
+    /// own versions (no `name`).
+    router.post('/files/apply', (Request req) async {
+      final body = await readJsonBody(req);
+      final s = store(req, body);
+      final name = body['name'] as String?;
+      if (name != null) s.requireProfile(name);
+      return jsonResponse({'notes': s.files.apply(name), ...s.files.status()});
     });
 
     /// Keys the code reads with `fromEnvironment`, with type and default.
@@ -139,52 +170,46 @@ class AppRunnerModule implements ServerModule {
       return jsonResponse({'devices': await Devices.list(flutter, refresh: req.url.queryParameters['refresh'] == '1')});
     });
 
-    router.post('/run', (Request req) async {
+    /// Applies `profile`'s files (none: restores the project's own) and
+    /// starts `config` (a [RunConfig] as JSON); `device` is used when the
+    /// config doesn't pin one.
+    router.post('/launch', (Request req) async {
       final body = await readJsonBody(req);
       final s = store(req, body);
-      final device = body['device'] as String?;
-      if (device == null || device.isEmpty) throw BadRequest('Pick a device.');
-      final m = mode(body['mode']);
       final profile = body['profile'] as String?;
-      final session = await RunSession.start(
-        kind: 'run',
-        project: s.project,
-        args: [
-          'run',
-          '--machine',
-          '-d',
-          device,
-          '--$m',
-          '-t',
-          target(s.project, body['target']),
-          ...extraArgs(body['extraArgs']),
-        ],
-        profile: profile,
-        envFile: s.envFileFor(profile),
-        mode: m,
-        device: device,
-      );
-      return jsonResponse(sessionJson(session));
-    });
-
-    router.post('/build', (Request req) async {
-      final body = await readJsonBody(req);
-      final s = store(req, body);
-      final platform = body['platform'] as String? ?? '';
-      if (!buildPlatforms.contains(platform)) {
-        throw BadRequest('Platform must be one of ${buildPlatforms.join(', ')}.');
+      if (profile != null) s.requireProfile(profile);
+      final config = RunConfig.fromJson(((body['config'] as Map?) ?? {}).cast());
+      String? device;
+      if (config.kind == 'run') {
+        device = config.device.isNotEmpty ? config.device : body['device'] as String?;
+        if (device == null || device.isEmpty) throw BadRequest('Pick a device.');
       }
-      final m = mode(body['mode'] ?? 'release');
-      final profile = body['profile'] as String?;
+      for (final f in config.defineFiles) {
+        if (profile == null || !s.files.has(profile, f)) {
+          throw BadRequest(
+            '"${config.name}" passes $f, which ${profile == null ? 'needs a profile' : '"$profile" doesn\'t have'}.',
+          );
+        }
+      }
+      final notes = s.files.apply(profile);
+      if (config.target.isNotEmpty && !s.project.file(config.target).existsSync()) {
+        throw BadRequest('Entry point not found: ${config.target}');
+      }
       final session = await RunSession.start(
-        kind: 'build',
+        kind: config.kind,
         project: s.project,
-        args: ['build', platform, '--$m', '-t', target(s.project, body['target']), ...extraArgs(body['extraArgs'])],
+        args: config.args(device: device),
         profile: profile,
-        envFile: s.envFileFor(profile),
-        mode: m,
-        platform: platform,
+        envFile: null,
+        mode: config.mode,
+        device: device,
+        platform: config.kind == 'build' ? config.platform : null,
       );
+      started.removeWhere((k, _) => !RunSession.of(k.projectRoot).contains(k));
+      started[session] = (config: config.toJson(), fingerprint: s.files.fingerprint(profile));
+      for (final n in notes) {
+        session.log('system', n);
+      }
       return jsonResponse(sessionJson(session));
     });
 

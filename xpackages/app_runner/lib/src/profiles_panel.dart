@@ -19,6 +19,9 @@ const categoryIcons = {
   'other': Icons.folder_outlined,
 };
 
+/// Marks "start with the project's .env" in the new-profile dialog.
+const _projectEnv = '\u0000project-env';
+
 /// Asks what to do with unsaved edits. False: stay.
 Future<bool> confirmLeave(BuildContext context, RunnerState state) async {
   if (!state.dirty) return true;
@@ -38,8 +41,8 @@ Future<bool> confirmLeave(BuildContext context, RunnerState state) async {
   return choice == 'discard';
 }
 
-/// Env profiles grouped by category, plus the project's own `.env` and
-/// "no env". Selecting one makes it the profile runs and builds use.
+/// Profiles grouped by category, plus "No profile" (the project as it is).
+/// Selecting one makes it the profile runs and builds use.
 class ProfilesPanel extends StatelessWidget {
   const ProfilesPanel({super.key, required this.state});
 
@@ -65,12 +68,8 @@ class ProfilesPanel extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(16, 12, 8, 4),
           child: Row(
             children: [
-              Expanded(child: Text('Env profiles', style: theme.textTheme.titleSmall)),
-              IconButton(
-                tooltip: 'New profile',
-                onPressed: () => _newProfile(context),
-                icon: const Icon(Icons.add),
-              ),
+              Expanded(child: Text('Profiles', style: theme.textTheme.titleSmall)),
+              IconButton(tooltip: 'New profile', onPressed: () => _newProfile(context), icon: const Icon(Icons.add)),
             ],
           ),
         ),
@@ -93,7 +92,9 @@ class ProfilesPanel extends StatelessWidget {
                       title: p.name,
                       subtitle: [
                         if (p.description.isNotEmpty) p.description,
-                        '${p.enabled} variable${p.enabled == 1 ? '' : 's'}',
+                        '${p.fileCount} file${p.fileCount == 1 ? '' : 's'}',
+                        '${p.configCount} config${p.configCount == 1 ? '' : 's'}',
+                        if (list?.applied == p.name) 'in project',
                       ].join(' · '),
                       selected: state.selected == p.name,
                       dirty: state.selected == p.name && state.dirty,
@@ -102,27 +103,18 @@ class ProfilesPanel extends StatelessWidget {
                     ),
                 ],
               const Divider(height: 24),
-              if (list?.rootEnv == true)
-                _ProfileTile(
-                  icon: Icons.description_outlined,
-                  title: '.env',
-                  subtitle: 'The project\'s own file (CI, IDE run config)',
-                  selected: state.selected == rootEnv,
-                  dirty: state.selected == rootEnv && state.dirty,
-                  onTap: () => _select(context, rootEnv),
-                ),
               _ProfileTile(
                 icon: Icons.block,
-                title: 'No env',
-                subtitle: 'Run without --dart-define-from-file',
+                title: 'No profile',
+                subtitle: 'The project as it is: its own files, no --dart-define-from-file',
                 selected: state.selected == null,
                 onTap: () => _select(context, null),
               ),
               Padding(
                 padding: const EdgeInsets.all(16),
                 child: Text(
-                  'Profiles are .env files in .envs/ (git-ignored), so they can also be used as\n'
-                  '--dart-define-from-file=.envs/<name>.env',
+                  'Profiles live in .envs/<name>/ (git-ignored): profile.json with the run '
+                  'configurations, and files/ with the files at their project paths.',
                   style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.outline),
                 ),
               ),
@@ -140,23 +132,19 @@ class ProfilesPanel extends StatelessWidget {
       switch (action) {
         case 'duplicate':
           await _newProfile(context, from: p);
-        case 'root':
+        case 'delete':
           final ok = await _confirm(
             context,
-            'Copy "${p.name}" to .env?',
-            'Overwrites the project\'s .env (what CI and the IDE run configuration read). '
-                'The current one is kept in .envs/.env.backup.',
-            'Copy',
+            'Delete "${p.name}"?',
+            'Deletes .envs/${p.name}/ with its files and run configurations. If its files are in the '
+                'project, the project\'s own versions are restored.',
+            'Delete',
           );
-          if (ok) await state.applyToRoot(p.name);
-        case 'delete':
-          final ok = await _confirm(context, 'Delete "${p.name}"?', 'Deletes ${p.file}.', 'Delete');
           if (ok) await state.delete(p.name);
       }
     },
     itemBuilder: (context) => const [
       PopupMenuItem(value: 'duplicate', child: Text('Duplicate')),
-      PopupMenuItem(value: 'root', child: Text('Copy to project .env')),
       PopupMenuItem(value: 'delete', child: Text('Delete')),
     ],
   );
@@ -181,15 +169,14 @@ class ProfilesPanel extends StatelessWidget {
     final list = state.profiles;
     final sources = <String, String>{
       '': 'Empty',
-      if (list?.rootEnv == true) rootEnv: 'Copy of .env',
-      if (list?.example == true) '.env.example': 'Copy of .env.example',
+      if (list?.projectEnv == true) _projectEnv: 'With the project\'s .env',
       for (final p in list?.profiles ?? const <ProfileSummary>[]) p.name: 'Copy of ${p.name}',
     };
     final result = await showDialog<({String name, String from, String category, String description})>(
       context: context,
       builder: (context) => _NewProfileDialog(
         sources: sources,
-        from: from?.name ?? (list?.rootEnv == true ? rootEnv : ''),
+        from: from?.name ?? (list?.projectEnv == true ? _projectEnv : ''),
         category: from?.category ?? 'debug',
         name: from == null ? '' : '${from.name}-copy',
       ),
@@ -197,7 +184,8 @@ class ProfilesPanel extends StatelessWidget {
     if (result == null) return;
     await state.create(
       result.name,
-      from: result.from.isEmpty ? null : result.from,
+      from: result.from.isEmpty || result.from == _projectEnv ? null : result.from,
+      importEnv: result.from == _projectEnv,
       category: result.category,
       description: result.description,
     );
@@ -248,14 +236,16 @@ class _EmptyHint extends StatelessWidget {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text('No profiles yet. Make one per situation: local debug, a feature you are testing, '
-            'QA, release…'),
+        const Text(
+          'No profiles yet. Make one per situation (local debug, a feature you are testing, '
+          'QA, release…) with the files it needs and how to run it.',
+        ),
         const SizedBox(height: 12),
-        if (state.profiles?.rootEnv == true)
+        if (state.profiles?.projectEnv == true)
           FilledButton.tonalIcon(
-            onPressed: () => state.create('debug', from: rootEnv, category: 'debug', description: 'From .env'),
+            onPressed: () => state.create('debug', importEnv: true, category: 'debug', description: 'From .env'),
             icon: const Icon(Icons.content_copy, size: 18),
-            label: const Text('Start from .env as "debug"'),
+            label: const Text('Start "debug" with the project\'s .env'),
           ),
         TextButton(onPressed: onNew, child: const Text('New profile…')),
       ],
@@ -299,7 +289,7 @@ class _NewProfileDialogState extends State<_NewProfileDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: const Text('New env profile'),
+    title: const Text('New profile'),
     content: SizedBox(
       width: 420,
       child: Column(
@@ -342,7 +332,10 @@ class _NewProfileDialogState extends State<_NewProfileDialog> {
                   decoration: const InputDecoration(labelText: 'Start from'),
                   items: [
                     for (final MapEntry(:key, :value) in widget.sources.entries)
-                      DropdownMenuItem(value: key, child: Text(value, overflow: TextOverflow.ellipsis)),
+                      DropdownMenuItem(
+                        value: key,
+                        child: Text(value, overflow: TextOverflow.ellipsis),
+                      ),
                   ],
                   onChanged: (v) => setState(() => _from = v ?? ''),
                 ),

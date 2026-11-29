@@ -5,11 +5,31 @@ import 'package:local_server_client/local_server_client.dart';
 
 import 'runner_api.dart';
 
-/// The project's root `.env`, editable and runnable like a profile.
-const rootEnv = '.env';
+/// What the editor shows: a profile file or a run configuration.
+sealed class OpenItem {
+  const OpenItem();
+}
 
-/// Everything the page shows: profiles and the one being edited, devices,
-/// run/build settings and sessions with their output.
+class OpenFile extends OpenItem {
+  const OpenFile(this.path);
+  final String path;
+  @override
+  bool operator ==(Object other) => other is OpenFile && other.path == path;
+  @override
+  int get hashCode => path.hashCode;
+}
+
+class OpenConfig extends OpenItem {
+  const OpenConfig(this.id);
+  final String id;
+  @override
+  bool operator ==(Object other) => other is OpenConfig && other.id == id;
+  @override
+  int get hashCode => id.hashCode;
+}
+
+/// Everything the page shows: profiles (files + run configurations) and the
+/// one being edited, devices, and sessions with their output.
 class RunnerState extends ChangeNotifier {
   RunnerState(String serverUrl) : api = RunnerApi(LocalServerClient(serverUrl));
 
@@ -26,29 +46,60 @@ class RunnerState extends ChangeNotifier {
   List<EnvKey> keys = const [];
 
   /// The profile shown in the editor and used by Run/Build (the server
-  /// remembers it as the active one). Null: run without an env file.
+  /// remembers it as the active one). Null: the project as it is.
   String? selected;
   Profile? loaded;
 
-  /// The editor's text; differs from [loaded] while unsaved.
-  String draft = '';
-  bool get dirty => loaded != null && draft != loaded!.text;
+  /// The run configurations being edited; differ from [loaded]'s while unsaved.
+  List<RunConfig> configs = const [];
+  bool get configsDirty => loaded != null && !listEquals(configs, loaded!.configs);
 
-  /// Bumped when [draft] is replaced from outside the editor (load, revert),
+  OpenItem? open;
+
+  /// The open file's text: as saved ([fileText]) and as edited ([draft]).
+  /// Null for binary files.
+  String? fileText;
+  String draft = '';
+  bool get fileDirty => fileText != null && draft != fileText;
+
+  bool get dirty => fileDirty || configsDirty;
+
+  /// Bumped when [draft] is replaced from outside the editor (open, revert),
   /// so the editor rebuilds its rows and text field.
   int draftRevision = 0;
+
+  ProfileFile? get openFile => switch (open) {
+    OpenFile(:final path) => loaded?.files.where((f) => f.path == path).firstOrNull,
+    _ => null,
+  };
+
+  RunConfig? get openConfig => switch (open) {
+    OpenConfig(:final id) => configs.where((c) => c.id == id).firstOrNull,
+    _ => null,
+  };
 
   // --- run / build ------------------------------------------------------------
 
   List<Device> devices = const [];
   bool loadingDevices = false;
   String? device;
-  String runMode = 'debug';
-  String buildPlatform = 'apk';
-  String buildMode = 'release';
 
-  /// Entry point; empty means lib/main.dart.
-  String target = '';
+  /// The configuration Run (F5) starts; per profile.
+  final _runConfigIds = <String?, String>{};
+
+  /// Configurations the toolbar offers: the profile's, or the defaults when
+  /// no profile is selected.
+  List<RunConfig> get runConfigs => selected == null ? profiles?.defaultConfigs ?? const [] : configs;
+
+  RunConfig? get runConfig {
+    final list = runConfigs;
+    return list.where((c) => c.id == _runConfigIds[selected]).firstOrNull ?? list.firstOrNull;
+  }
+
+  void pickRunConfig(String id) {
+    _runConfigIds[selected] = id;
+    notifyListeners();
+  }
 
   List<Session> sessions = const [];
   String? shownSession;
@@ -120,19 +171,47 @@ class RunnerState extends ChangeNotifier {
     }
   }
 
-  /// Shows [name] in the editor and makes it the profile runs use.
-  /// Unsaved edits of the previous one must be saved or dropped first.
+  /// Shows [name] in the editor and makes it the profile runs use. Unsaved
+  /// edits must be saved or dropped first.
   Future<void> select(String? name, {bool activate = true}) async {
     try {
       loaded = name == null ? null : await api.profile(name);
       selected = name;
-      draft = loaded?.text ?? '';
-      draftRevision++;
+      configs = loaded?.configs ?? const [];
       if (activate) await api.activate(name);
-      notifyListeners();
+      final file = loaded?.files.firstOrNull;
+      final config = loaded?.configs.firstOrNull;
+      await _openItem(
+        file != null
+            ? OpenFile(file.path)
+            : config != null
+            ? OpenConfig(config.id)
+            : null,
+      );
     } catch (e) {
       report(e);
     }
+  }
+
+  /// Opens a file or configuration; unsaved file edits must be handled first.
+  Future<void> openItem(OpenItem? item) async {
+    try {
+      await _openItem(item);
+    } catch (e) {
+      report(e);
+    }
+  }
+
+  Future<void> _openItem(OpenItem? item) async {
+    open = item;
+    fileText = null;
+    if (item case OpenFile(:final path) when selected != null) {
+      final file = loaded?.files.where((f) => f.path == path).firstOrNull;
+      if (file != null && !file.binary) fileText = await api.fileText(selected!, path);
+    }
+    draft = fileText ?? '';
+    draftRevision++;
+    notifyListeners();
   }
 
   void edit(String text) {
@@ -141,17 +220,28 @@ class RunnerState extends ChangeNotifier {
     if (wasDirty != dirty) notifyListeners();
   }
 
+  /// Drops unsaved edits of the open file and the configurations.
   void revert() {
-    draft = loaded?.text ?? '';
+    draft = fileText ?? '';
+    configs = loaded?.configs ?? const [];
+    if (open is OpenConfig && openConfig == null) open = null;
     draftRevision++;
     notifyListeners();
   }
 
+  /// Saves the open file and the configurations.
   Future<bool> save() async {
     final name = selected;
     if (name == null || !dirty) return true;
     try {
-      loaded = await api.save(name, text: draft);
+      if (open case OpenFile(:final path) when fileDirty) {
+        loaded = await api.putFile(name, path, text: draft);
+        fileText = draft;
+      }
+      if (configsDirty) {
+        loaded = await api.save(name, configs: configs);
+        configs = loaded!.configs;
+      }
       await reloadProfiles();
       return true;
     } catch (e) {
@@ -162,21 +252,31 @@ class RunnerState extends ChangeNotifier {
 
   Future<void> saveInfo({String? category, String? description, String? newName}) async {
     final name = selected;
-    if (name == null || name == rootEnv) return;
+    if (name == null) return;
     try {
-      // Metadata only: the file's text (and any unsaved draft) stays as is.
-      loaded = await api.save(name, category: category, description: description, newName: newName);
-      selected = loaded!.name;
-      if (newName != null) await api.activate(selected);
+      // Metadata only: unsaved edits stay as they are.
+      final saved = await api.save(name, category: category, description: description, newName: newName);
+      loaded = saved;
+      selected = saved.name;
+      if (newName != null) {
+        _runConfigIds[saved.name] = _runConfigIds.remove(name) ?? '';
+        await api.activate(selected);
+      }
       await reloadProfiles();
     } catch (e) {
       report(e);
     }
   }
 
-  Future<void> create(String name, {String? from, String category = 'debug', String description = ''}) async {
+  Future<void> create(
+    String name, {
+    String? from,
+    String category = 'debug',
+    String description = '',
+    bool importEnv = false,
+  }) async {
     try {
-      await api.create(name, from: from, category: category, description: description);
+      await api.create(name, from: from, category: category, description: description, importEnv: importEnv);
       await reloadProfiles();
       await select(name);
     } catch (e) {
@@ -194,14 +294,79 @@ class RunnerState extends ChangeNotifier {
     }
   }
 
-  Future<void> applyToRoot(String name) async {
+  // --- profile files ----------------------------------------------------------
+
+  /// Adds or replaces a file of the selected profile and opens it.
+  Future<bool> putFile(String path, {String? text, bool fromProject = false, String? fromPath}) async {
+    final name = selected;
+    if (name == null) return false;
     try {
-      final backup = await api.applyToRoot(name);
-      say('Copied "$name" to .env${backup.isEmpty ? '' : ' (previous one saved as $backup)'}.');
-      if (selected == rootEnv) await select(rootEnv, activate: false);
+      loaded = await api.putFile(name, path, text: text, fromProject: fromProject, fromPath: fromPath);
+      final clean = path.trim().replaceAll('\\', '/').replaceFirst(RegExp(r'^\./'), '');
+      final saved = loaded!.files.where((f) => f.path == clean).firstOrNull;
+      await reloadProfiles();
+      await _openItem(saved == null ? open : OpenFile(saved.path));
+      return true;
+    } catch (e) {
+      report(e);
+      return false;
+    }
+  }
+
+  Future<void> removeFile(String path) async {
+    final name = selected;
+    if (name == null) return;
+    try {
+      loaded = await api.removeFile(name, path);
+      // Configs can't pass a file the profile no longer has.
+      configs = [
+        for (final c in configs) c.copyWith(defineFiles: [...c.defineFiles.where((f) => f != path)]),
+      ];
+      if (configsDirty) loaded = await api.save(name, configs: configs);
+      await reloadProfiles();
+      if (open == OpenFile(path)) await _openItem(null);
+      notifyListeners();
     } catch (e) {
       report(e);
     }
+  }
+
+  /// Swaps the selected profile's files into the project now ([restore]: puts
+  /// the project's own files back instead).
+  Future<void> applyFiles({bool restore = false}) async {
+    try {
+      final notes = await api.applyFiles(restore ? null : selected);
+      say(notes.isEmpty ? 'Project files already up to date.' : notes.join('\n'));
+      if (selected case final name?) loaded = await api.profile(name);
+      await reloadProfiles();
+    } catch (e) {
+      report(e);
+    }
+  }
+
+  // --- run configurations -----------------------------------------------------
+
+  void updateConfig(RunConfig config) {
+    configs = [for (final c in configs) c.id == config.id ? config : c];
+    notifyListeners();
+  }
+
+  void addConfig({RunConfig? from}) {
+    final id = DateTime.now().microsecondsSinceEpoch.toRadixString(36);
+    final envs = loaded?.files.where((f) => f.isEnv).map((f) => f.path).take(1).toList() ?? const [];
+    final config = from == null
+        ? RunConfig(id: id, name: 'Run ${configs.length + 1}', defineFiles: envs)
+        : RunConfig.fromJson({...from.toJson(), 'id': id, 'name': '${from.name} copy'});
+    configs = [...configs, config];
+    open = OpenConfig(id);
+    fileText = null;
+    notifyListeners();
+  }
+
+  void removeConfig(String id) {
+    configs = [...configs.where((c) => c.id != id)];
+    if (open == OpenConfig(id)) open = null;
+    notifyListeners();
   }
 
   // --- run / build ------------------------------------------------------------
@@ -222,50 +387,32 @@ class RunnerState extends ChangeNotifier {
     }
   }
 
-  void setRunOptions({String? device, String? runMode, String? buildPlatform, String? buildMode, String? target}) {
-    this.device = device ?? this.device;
-    this.runMode = runMode ?? this.runMode;
-    this.buildPlatform = buildPlatform ?? this.buildPlatform;
-    this.buildMode = buildMode ?? this.buildMode;
-    this.target = target ?? this.target;
+  void pickDevice(String? id) {
+    device = id;
     notifyListeners();
   }
 
-  String? get _target => target.trim().isEmpty ? null : target.trim();
-
-  /// Saves the profile first: what's on screen is what runs.
-  Future<void> run() async {
-    final d = device;
-    if (d == null) return report('Pick a device first.');
+  /// Starts [config] (default: the toolbar's) with the selected profile.
+  /// Saves first: what's on screen is what runs.
+  Future<void> start([RunConfig? config]) async {
+    config ??= runConfig;
+    if (config == null) return report('Add a run configuration first.');
+    if (config.isRun && config.device.isEmpty && device == null) return report('Pick a device first.');
     if (!await save()) return;
     try {
-      _add(await api.run(device: d, mode: runMode, profile: selected, target: _target));
+      _add(await api.launch(profile: selected, config: config, device: device));
+      if (selected case final name?) loaded = await api.profile(name);
+      await reloadProfiles();
     } catch (e) {
       report(e);
     }
   }
 
-  Future<void> build() async {
-    if (!await save()) return;
-    try {
-      _add(await api.build(platform: buildPlatform, mode: buildMode, profile: selected, target: _target));
-    } catch (e) {
-      report(e);
-    }
-  }
-
-  /// Stops [session] and runs again with its device and mode and the
-  /// current profile (for env changes, which need a new build).
+  /// Stops [session] and starts its configuration again with the current
+  /// profile (files and defines are applied at launch).
   Future<void> rerun(Session session) async {
     await stop(session);
-    final d = session.device;
-    if (d == null) return;
-    if (!await save()) return;
-    try {
-      _add(await api.run(device: d, mode: session.mode, profile: selected, target: _target));
-    } catch (e) {
-      report(e);
-    }
+    await start(session.config);
   }
 
   void _add(Session s) {

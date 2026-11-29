@@ -68,8 +68,7 @@ class RunSession {
       _all.where((s) => s.id == id).firstOrNull ?? (throw BadRequest('No session "$id".'));
 
   /// Drops finished sessions of a project.
-  static void clearFinished(String projectRoot) =>
-      _all.removeWhere((s) => s.projectRoot == projectRoot && !s.alive);
+  static void clearFinished(String projectRoot) => _all.removeWhere((s) => s.projectRoot == projectRoot && !s.alive);
 
   static Future<RunSession> start({
     required String kind,
@@ -244,13 +243,18 @@ class RunSession {
     final id = _nextId++;
     final completer = Completer<Map<String, Object?>>();
     _pending[id] = completer;
-    process.stdin.writeln(jsonEncode([
-      {'id': id, 'method': method, 'params': params},
-    ]));
-    return completer.future.timeout(timeout ?? const Duration(minutes: 2), onTimeout: () {
-      _pending.remove(id);
-      throw BadRequest('$method timed out.');
-    });
+    process.stdin.writeln(
+      jsonEncode([
+        {'id': id, 'method': method, 'params': params},
+      ]),
+    );
+    return completer.future.timeout(
+      timeout ?? const Duration(minutes: 2),
+      onTimeout: () {
+        _pending.remove(id);
+        throw BadRequest('$method timed out.');
+      },
+    );
   }
 
   /// Hot reload, or hot restart with [full]. Returns flutter's message.
@@ -274,8 +278,11 @@ class RunSession {
       final message = '${result['message'] ?? ''}'.trim();
       final ok = result['code'] == 0;
       final what = full ? 'Hot restart' : 'Hot reload';
-      log(ok ? 'system' : 'err', '$what ${ok ? 'done' : 'failed'} in ${watch.elapsedMilliseconds}ms'
-          '${message.isEmpty ? '' : ': $message'}');
+      log(
+        ok ? 'system' : 'err',
+        '$what ${ok ? 'done' : 'failed'} in ${watch.elapsedMilliseconds}ms'
+        '${message.isEmpty ? '' : ': $message'}',
+      );
       if (!ok) throw BadRequest(message.isEmpty ? '$what failed.' : message);
       return message;
     } finally {
@@ -295,10 +302,13 @@ class RunSession {
     } else {
       killTree(process.pid);
     }
-    await process.exitCode.timeout(const Duration(seconds: 10), onTimeout: () {
-      killTree(process.pid, ProcessSignal.sigkill);
-      return -1;
-    });
+    await process.exitCode.timeout(
+      const Duration(seconds: 10),
+      onTimeout: () {
+        killTree(process.pid, ProcessSignal.sigkill);
+        return -1;
+      },
+    );
   }
 
   /// Kills every live session (server shutting down).

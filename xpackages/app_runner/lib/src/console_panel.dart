@@ -115,7 +115,10 @@ class _ConsolePanelState extends State<ConsolePanel> {
                       width: 180,
                       child: TextField(
                         style: const TextStyle(fontSize: 13),
-                        decoration: const InputDecoration(prefixIcon: Icon(Icons.filter_list, size: 18), hintText: 'Filter'),
+                        decoration: const InputDecoration(
+                          prefixIcon: Icon(Icons.filter_list, size: 18),
+                          hintText: 'Filter',
+                        ),
                         onChanged: (f) => setState(() => _filter = f),
                       ),
                     ),
@@ -203,7 +206,10 @@ class _SessionInfo extends StatelessWidget {
               padding: EdgeInsets.only(right: 8),
               child: SizedBox(width: 12, height: 12, child: CircularProgressIndicator(strokeWidth: 2)),
             ),
-          Text(s.state, style: TextStyle(color: color, fontWeight: FontWeight.w600)),
+          Text(
+            s.state,
+            style: TextStyle(color: color, fontWeight: FontWeight.w600),
+          ),
           if (s.progress case final progress?) ...[
             const SizedBox(width: 8),
             Text(progress, style: TextStyle(color: theme.colorScheme.outline)),
@@ -223,11 +229,11 @@ class _SessionInfo extends StatelessWidget {
           if (s.artifact case final a?) copy('Built: $a', a),
           if (s.webUrl case final u?) copy('Web URL', u),
           if (s.devToolsUri case final u? when s.alive) copy('DevTools', u),
-          if (s.isRun && s.alive && s.envChanged)
+          if (s.isRun && s.alive && s.profileChanged)
             TextButton.icon(
               onPressed: () => state.rerun(s),
               icon: const Icon(Icons.sync_problem, size: 16),
-              label: const Text('Env changed: run again'),
+              label: const Text('Profile changed: run again'),
             ),
           if (s.alive)
             TextButton.icon(
