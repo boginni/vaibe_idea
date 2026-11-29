@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 
+import '../components/editor_settings_failure_component.dart';
 import '../components/editor_status_bar.dart';
 import '../components/editor_view.dart';
 import '../controllers/editor_controller.dart';
 import '../controllers/editor_document.dart';
+import '../controllers/editor_settings_controller.dart';
+import '../controllers/editor_settings_store.dart';
 
 class EditorPage extends StatefulWidget {
   const EditorPage({required this.controller, super.key});
@@ -17,15 +20,22 @@ class EditorPage extends StatefulWidget {
 }
 
 class _EditorPageState extends State<EditorPage> {
-  EditorController get controller {
-    return widget.controller;
-  }
+  EditorController get controller => widget.controller;
+
+  EditorSettingsController get settingsController =>
+      controller.settingsController;
 
   @override
   void initState() {
     super.initState();
 
     controller.attach();
+
+    WidgetsBinding.instance.addPostFrameCallback(_loadSettings);
+  }
+
+  void _loadSettings(Duration _) {
+    settingsController.init();
   }
 
   @override
@@ -47,7 +57,20 @@ class _EditorPageState extends State<EditorPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Dart Code Editor')),
-      body: SafeArea(child: EditorView(controller: controller)),
+      body: SafeArea(
+        child: ValueListenableBuilder(
+          valueListenable: settingsController.store,
+          builder: (context, value, child) => switch (value) {
+            EditorSettingsStoreSuccessState() => EditorView(
+              controller: controller,
+            ),
+            EditorSettingsStoreFailureState() => EditorSettingsFailureComponent(
+              onRetry: settingsController.loadSettings,
+            ),
+            _ => const Center(child: CircularProgressIndicator()),
+          },
+        ),
+      ),
       bottomNavigationBar: ValueListenableBuilder(
         valueListenable: controller.store,
         builder: _buildStatusBar,

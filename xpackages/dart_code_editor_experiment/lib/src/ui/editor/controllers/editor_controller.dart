@@ -3,8 +3,10 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
-import 'editor_action.dart';
+import '../../../domain/dto/entities/editor_action.dart';
+import '../../../domain/dto/entities/editor_settings_entity.dart';
 import 'editor_document.dart';
+import 'editor_settings_controller.dart';
 import 'editor_store.dart';
 
 /// All the editor logic: editing, caret movement and keyboard handling.
@@ -14,13 +16,15 @@ import 'editor_store.dart';
 class EditorController {
   EditorController({
     required this.store,
+    required this.settingsController,
   });
 
   final EditorStore store;
+  final EditorSettingsController settingsController;
 
-  EditorDocument get document {
-    return store.document;
-  }
+  EditorDocument get document => store.document;
+
+  EditorSettingsEntity get settings => settingsController.settings;
 
   // ---------------------------------------------------------------------------
   // Lifecycle (called by the page)
@@ -158,7 +162,7 @@ class EditorController {
   // ---------------------------------------------------------------------------
 
   void insertTab() {
-    insertText(' ' * store.tabSize);
+    insertText(' ' * settings.tabSize);
   }
 
   /// Runs [action]. The switch has no default, so adding a new
@@ -195,7 +199,7 @@ class EditorController {
     }
 
     // 1. A bound key: run its action.
-    final action = store.keyBindings.actionFor(event);
+    final action = settings.keyBindings.actionFor(event);
 
     if (action != null) {
       perform(action);

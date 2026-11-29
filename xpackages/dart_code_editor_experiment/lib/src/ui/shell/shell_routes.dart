@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 
 import '../app/app_dependencies.dart';
 import '../editor/controllers/editor_controller.dart';
+import '../editor/controllers/editor_settings_controller.dart';
+import '../editor/controllers/editor_settings_store.dart';
 import '../editor/controllers/editor_store.dart';
 import '../home/controllers/home_controller.dart';
 import '../home/controllers/home_store.dart';
@@ -35,6 +37,7 @@ class ShellRoute extends AppRoute {
   late final homeStore = HomeStore();
   late final shortenHistoryStore = ShortenHistoryStore();
   late final editorStore = EditorStore(text: _sampleCode);
+  late final editorSettingsStore = EditorSettingsStore();
 
   late final shellController = ShellController(
     appController: AppDependencies.get(),
@@ -45,7 +48,13 @@ class ShellRoute extends AppRoute {
       store: homeStore,
       shortenHistoryStore: shortenHistoryStore,
     ),
-    editorController: EditorController(store: editorStore),
+    editorController: EditorController(
+      store: editorStore,
+      settingsController: EditorSettingsController(
+        AppDependencies.get(),
+        store: editorSettingsStore,
+      ),
+    ),
   );
 
   @override

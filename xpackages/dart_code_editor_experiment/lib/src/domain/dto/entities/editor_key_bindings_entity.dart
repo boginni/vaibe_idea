@@ -11,10 +11,10 @@ import 'editor_action.dart';
 ///
 /// A key is a [SingleActivator]: one key plus optional modifiers,
 /// e.g. `SingleActivator(LogicalKeyboardKey.keyD, control: true)` for Ctrl+D.
-class EditorKeyBindings {
-  const EditorKeyBindings(this.bindings);
+class EditorKeyBindingsEntity {
+  const EditorKeyBindingsEntity(this.bindings);
 
-  static const defaults = EditorKeyBindings({
+  static const defaults = EditorKeyBindingsEntity({
     EditorAction.moveLeft: [SingleActivator(LogicalKeyboardKey.arrowLeft)],
     EditorAction.moveRight: [SingleActivator(LogicalKeyboardKey.arrowRight)],
     EditorAction.moveUp: [SingleActivator(LogicalKeyboardKey.arrowUp)],
@@ -48,10 +48,13 @@ class EditorKeyBindings {
   }
 
   /// A copy where [action] is triggered by [keys] instead.
-  EditorKeyBindings rebind(EditorAction action, List<SingleActivator> keys) {
+  EditorKeyBindingsEntity rebind(
+    EditorAction action,
+    List<SingleActivator> keys,
+  ) {
     final updated = {...bindings};
     updated[action] = keys;
 
-    return EditorKeyBindings(updated);
+    return EditorKeyBindingsEntity(updated);
   }
 }
